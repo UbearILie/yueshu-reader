@@ -1,0 +1,178 @@
+package com.latiao.reader.ui.rss
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.latiao.reader.ReaderApplication
+import com.latiao.reader.data.rss.RssArticle
+import com.latiao.reader.data.rss.RssCatalog
+import com.latiao.reader.data.rss.RssFeed
+import com.latiao.reader.util.ReaderPrefs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class RssUiState(
+    val refreshing: Boolean = false,
+    val refreshProgress: String = "",
+    val toast: String? = null
+)
+
+/** RSS 列表页 ViewModel */
+class RssViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as ReaderApplication
+    private val catalog get() = app.rssCatalog
+
+    val feeds: StateFlow<List<RssFeed>> = app.rss.feeds.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val prefs: StateFlow<ReaderPrefs> = app.settings.prefs.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), ReaderPrefs()
+    )
+
+    /** 全部内置 + 用户自定义分类 */
+    val categories: StateFlow<List<String>> = app.rss.categories.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), RssCatalog.BUILTIN
+    )
+
+    private val _selectedFeedId = MutableStateFlow(0L)
+    val selectedFeedId: StateFlow<Long> = _selectedFeedId.asStateFlow()
+
+    /** null = 不按分类筛选 */
+    private val _selectedCategory = MutableStateFlow<String?>(null)
+    val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
+
+    /** 文章列表：先按订阅源取，再按分类过滤（两者互斥，选一个会清掉另一个） */
+    val articles: StateFlow<List<RssArticle>> = combine(
+        _selectedFeedId.flatMapLatest { app.rss.articles(it) },
+        _selectedCategory,
+        app.rss.feeds
+    ) { list, cat, feeds ->
+        if (cat == null) list
+        else {
+            val ids = feeds.filter { it.category == cat }.map { it.id }.toHashSet()
+            list.filter { it.feedId in ids }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _ui = MutableStateFlow(RssUiState())
+    val ui: StateFlow<RssUiState> = _ui.asStateFlow()
+
+    /** 订阅源管理面板（添加 / 删除 / 启停 / 分类） */
+    var showFeedManager by mutableStateOf(false)
+        private set
+
+    /** 设置面板（翻译 API 配置也在这里） */
+    var showSettings by mutableStateOf(false)
+        private set
+
+    fun openFeedManager() { showFeedManager = true }
+    fun closeFeedManager() { showFeedManager = false }
+    fun openSettings() { showSettings = true }
+    fun closeSettings() { showSettings = false }
+
+    /** 选订阅源时清掉分类筛选 */
+    fun selectFeed(id: Long) {
+        _selectedFeedId.value = id
+        if (id != 0L) _selectedCategory.value = null
+    }
+
+    /** 选分类时回到「全部订阅源」 */
+    fun selectCategory(name: String?) {
+        _selectedCategory.value = name
+        if (name != null) _selectedFeedId.value = 0L
+    }
+
+    // ------------------------------------------------------------ 分类管理
+    fun addCategory(name: String) {
+        val ok = catalog.addCustom(name)
+        toast(if (ok) "已新建分类「${name.trim()}」" else "分类名不能为空、不能与已有分类重复")
+    }
+
+    fun renameCategory(old: String, new: String) {
+        val ok = catalog.renameCustom(old, new)
+        toast(if (ok) "分类已改名为「${new.trim()}」" else "改名失败：名字为空或与其他分类重复")
+        if (ok && _selectedCategory.value == old) _selectedCategory.value = new.trim()
+    }
+
+    fun removeCategory(name: String) {
+        val ok = catalog.removeCustom(name)
+        toast(if (ok) "已删除分类「$name」，源已移回未分类" else "内置分类不能删除")
+        if (ok && _selectedCategory.value == name) _selectedCategory.value = null
+    }
+
+    fun isBuiltinCategory(name: String): Boolean = catalog.isBuiltin(name)
+
+    fun setFeedCategory(id: Long, category: String) {
+        viewModelScope.launch {
+            app.rss.setFeedCategory(id, category)
+            toast("已归入「$category」")
+        }
+    }
+
+    fun refresh() {
+        if (_ui.value.refreshing) return
+        viewModelScope.launch {
+            _ui.value = _ui.value.copy(refreshing = true, refreshProgress = "准备刷新…")
+            val results = app.rss.refreshAll { done, total ->
+                _ui.value = _ui.value.copy(refreshProgress = "刷新 $done/$total")
+            }
+            val ok = results.count { it.ok }
+            val totalNew = results.sumOf { it.count }
+            _ui.value = _ui.value.copy(
+                refreshing = false,
+                refreshProgress = "",
+                toast = if (results.isEmpty()) "还没有订阅源" else "刷新完成：$ok/${results.size} 个源，共 $totalNew 篇"
+            )
+        }
+    }
+
+    fun addFeed(title: String, url: String, category: String, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { app.rss.addFeed(title, url, category) }
+                .onSuccess { id ->
+                    _selectedFeedId.value = id
+                    _selectedCategory.value = null
+                    closeFeedManager()
+                    onDone(true, "已添加，正在获取文章…")
+                    val feed = app.rss.feed(id)
+                    if (feed != null) {
+                        val r = app.rss.refreshFeed(feed)
+                        _ui.value = _ui.value.copy(
+                            toast = if (r.ok) "已添加，获取 ${r.count} 篇" else "已添加，但抓取失败：${r.error}"
+                        )
+                    }
+                }
+                .onFailure { onDone(false, it.message ?: "添加失败") }
+        }
+    }
+
+    fun deleteFeed(id: Long) {
+        viewModelScope.launch {
+            app.rss.deleteFeed(id)
+            if (_selectedFeedId.value == id) _selectedFeedId.value = 0L
+            _ui.value = _ui.value.copy(toast = "已删除订阅源及其文章")
+        }
+    }
+
+    fun setFeedEnabled(id: Long, enabled: Boolean) {
+        viewModelScope.launch { app.rss.setFeedEnabled(id, enabled) }
+    }
+
+    fun markRead(id: Long) {
+        viewModelScope.launch { app.rss.markRead(id) }
+    }
+
+    fun consumeToast() { _ui.value = _ui.value.copy(toast = null) }
+
+    private fun toast(msg: String) { _ui.value = _ui.value.copy(toast = msg) }
+}

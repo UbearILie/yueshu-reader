@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html data-page-node-id="ssVMPBPzKF0RGFijsJJpYT" lang="zh-CN">
+<head data-page-node-id="Ld435bTr2FRCn1asVLaVbd">
+<script data-page-node-id="74yjjGUMvCBUBGDcdUb9CX" src="/page/page_comm/inject.js"></script>
+<meta data-page-node-id="7JkMtcQbePAsyL4BVbBF3X" charset="utf-8">
+<meta data-page-node-id="MF7eH8fiP48kDtEE7lPKin" content="default-src 'self' file: app: data: blob: https: http:; img-src 'self' file: app: data: blob: https: http:; style-src 'self' 'unsafe-inline' file: app:; script-src 'self' 'unsafe-inline' file: app: blob:; worker-src 'self' file: app: blob:; font-src 'self' file: data: blob:; connect-src 'self' app: https: http: data: blob:" http-equiv="Content-Security-Policy">
+<title data-page-node-id="5DT6BoccwoRS9DHNcPU85r" data-pnid-children="GAeXdyfokncCODgA1uHMHF">阅书 Reader</title>
+
+<link data-page-node-id="HORYcBUmva3FaRHZpA7IDV" href="res/icon.png" rel="icon">
+<link data-page-node-id="sEV77HkNomLZIjxBxYIiE6" href="res/style.css" rel="stylesheet">
+<link href="res/theme-v2.css" rel="stylesheet">
+</head>
+<body data-page-node-id="gURn42dZj0HUQtjOzMFyvP">
+
+<!-- 线性图标 sprite：16/20px、stroke 1.5、currentColor，供全站按钮复用 -->
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <symbol id="i-shelf" viewBox="0 0 24 24"><path d="M4 4h6v16H4zM14 4h6v16h-6z"/><path d="M6.5 8h1M16.5 8h1"/></symbol>
+  <symbol id="i-discover" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-rss" viewBox="0 0 24 24"><path d="M5 19a1 1 0 100-2 1 1 0 000 2z"/><path d="M4 11a9 9 0 019 9M4 5a15 15 0 0115 15"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 00.3 1.8l.1.1-2.4 2.4-.1-.1a1.6 1.6 0 00-1.8-.3 1.6 1.6 0 00-1 1.5V21h-3.4v-.1a1.6 1.6 0 00-1-1.5 1.6 1.6 0 00-1.8.3l-.1.1-2.4-2.4.1-.1a1.6 1.6 0 00.3-1.8 1.6 1.6 0 00-1.5-1H4v-3.4h.1a1.6 1.6 0 001.5-1 1.6 1.6 0 00-.3-1.8l-.1-.1 2.4-2.4.1.1a1.6 1.6 0 001.8.3 1.6 1.6 0 001-1.5V4h3.4v.1a1.6 1.6 0 001 1.5 1.6 1.6 0 001.8-.3l.1-.1 2.4 2.4-.1.1a1.6 1.6 0 00-.3 1.8 1.6 1.6 0 001.5 1H21v3.4h-.1a1.6 1.6 0 00-1.5 1z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 114.2 1.8c-1 .9-1.8 1.4-1.8 2.7"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-toc" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h11"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4z"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></symbol>
+  <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 8V5h3M16 5h3v3M19 16v3h-3M8 19H5v-3"/><path d="M9 12h6M12 9v6"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-command" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7.5 10l2 2-2 2M12 14h4.5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 019.5 4 8.5 8.5 0 1020 14.5z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-forward" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-jump" viewBox="0 0 24 24"><path d="M4 12h14M14 7l5 5-5 5"/><path d="M20 4v16"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-translate" viewBox="0 0 24 24"><path d="M3 5h9M7.5 5v2M10 8c-1 4-4 6-7 7"/><path d="M6 11c1.5 2.5 4 4 6 5"/><path d="M13 20l4-9 4 9M14.5 17h5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2 6"/><path d="M20 5v6h-6"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4"/><path d="M4 19h16"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 4 3v2H6v-2l4-3z"/><path d="M12 15v5"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.2A9 9 0 0121 12a15 15 0 01-3 3.4M6.3 6.4A15 15 0 003 12s3.5 6 9 6a9 9 0 003.4-.7"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></symbol>
+  <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 16V4M8 8l4-4 4 4"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 012-2h6v18H6a2 2 0 01-2-2z"/><path d="M20 5a2 2 0 00-2-2h-6v18h6a2 2 0 002-2z"/></symbol>
+</svg>
+
+<header data-page-node-id="PP9a2vbUPfwdpNGK6YKdEa" id="topbar">
+  <div data-page-node-id="QSUqwCbLWamwCausWxLa5D" class="brand" id="btnHome" title="回到书架 (Ctrl+1)">
+    <span class="brand-mark">阅</span><span class="brand-name">阅书 Reader</span>
+  </div>
+  <nav data-page-node-id="cXrYewsC5vlfFfwRHoSZPh" class="topnav">
+    <button data-page-node-id="2Qoh8KkWUPPwsT6fJuyXOJ" class="nav-item active" data-view="shelf" id="navShelf" title="书架 (Ctrl+1)"><svg class="ico"><use href="#i-shelf"/></svg><span class="lbl">书架</span></button>
+    <button data-page-node-id="Y8oIlfT3knUKFcZhoM2fbt" class="nav-item" data-view="discover" id="navDiscover" title="书库 (Ctrl+2)"><svg class="ico"><use href="#i-discover"/></svg><span class="lbl">书库</span></button>
+    <button class="nav-item" data-view="rss" id="navRss" title="RSS (Ctrl+3)"><svg class="ico"><use href="#i-rss"/></svg><span class="lbl">RSS</span></button>
+  </nav>
+  <div class="top-right">
+    <button class="tb" id="btnCommand" title="命令面板 (Ctrl+K)"><svg class="ico"><use href="#i-command"/></svg><span class="lbl">命令面板</span></button>
+    <button data-page-node-id="HJaPxh4VtWSirOdm3gMU21" class="tb" id="btnSettings" title="设置 (Ctrl+,)"><svg class="ico"><use href="#i-settings"/></svg><span class="lbl">设置</span></button>
+    <button data-page-node-id="Fw80p35dlID6iBD6kly76k" class="tb" id="btnHelp" title="快捷键 (F1)"><svg class="ico"><use href="#i-help"/></svg><span class="lbl">帮助</span></button>
+  </div>
+</header>
+
+<!--pnid:cZDOm5JhpZKMdEnbADCkwv--><!-- ===================== 书架 ===================== -->
+<main data-page-node-id="niX6hzwWnw35iegwtC18TK" class="view active" id="view-shelf">
+  <div data-page-node-id="dfcERDJKSYRlOWDGxkBOaF" class="shelf-head">
+    <div data-page-node-id="hdVUp0S2IjHc43DJBFtxPT">
+      <h1 data-page-node-id="0MQbdUZ5GKV4Xg6El6nbcS"><!--pnid:rU0KJFI1fdeFIrSrjRclcW-->我的书架</h1>
+      <p data-page-node-id="WLNSGaUoevAbkQeNpmHATI" class="sub" id="shelfStats"><!--pnid:MFSxLGic1CkbFvpohltbaj-->共 0 本</p>
+    </div>
+    <div data-page-node-id="iyQsrOyF73TlakaoZTLzGk" class="shelf-tools">
+      <input data-page-node-id="cVwZPiqpjfeDeJlpMbibVb" autocomplete="off" id="shelfSearch" placeholder="搜索书名 / 作者…" type="search">
+      <button data-page-node-id="LGeA2knd8waa9YqMPi1RHa" class="btn ghost" id="btnViewToggle" title="切换网格 / 列表"><svg class="ico sm"><use href="#i-grid" id="viewToggleIcon"/></svg></button>
+      <button data-page-node-id="OCnAzLH2WPpR4oMuYG4uok" class="btn primary" id="btnImport"><svg class="ico sm"><use href="#i-import"/></svg><span class="lbl">导入书籍</span> <kbd data-page-node-id="OPxm4LKsLQD7MfijBOwZH3">Ctrl+O</kbd></button>
+      <button data-page-node-id="3AX7SAZkHUm8iJeaTNztOZ" class="btn" id="btnDiscoverShortcut"><svg class="ico sm"><use href="#i-discover"/></svg><span class="lbl">逛书库</span></button>
+    </div>
+  </div>
+  <!-- 继续阅读：首屏第一对象，点击直接回到上次的句子 -->
+  <div class="continue-card" id="continueCard" hidden></div>
+  <div class="shelf-section-label" id="shelfSectionLabel">全部藏书</div>
+  <div data-page-node-id="3JDvhGcOmC82r9XC6JImXV" class="drop-hint" id="shelfDropHint">松开鼠标，把书加入书架</div>
+  <div data-page-node-id="Apj6Anej2ATkA6cMLYaZWE" class="shelf-grid" id="shelfGrid"></div>
+  <div data-page-node-id="dIAbgzdxSuyrTGPd5Z6UTo" class="empty-state" id="shelfEmpty">
+    <div data-page-node-id="wc8s0AltrihmXWI6D2aZww" class="empty-art"><svg class="ico" style="width:52px;height:52px;stroke-width:1.2"><use href="#i-book"/></svg></div>
+    <h2 data-page-node-id="bJ838jUQDge6nwlObuSGSn"><!--pnid:LrOGFHqgE4TIwvGkWgStzT-->书架还是空的</h2>
+    <p data-page-node-id="nm1PnSFZkOqLhy89GKU7vv"><!--pnid:t56nq20myiZ2TUiKaIAGj0-->把 EPUB / PDF / TXT / MD 文件拖进窗口，或点书架上方的「导入书籍」。<br data-page-node-id="96DJDjLsOWEEobVHomal8r"><!--pnid:pzFcB9ktEmhe9WH5r8veYJ-->也可以去「书库」搜索并下载公共领域书籍。</p>
+    <div data-page-node-id="CjpHojFJHpdJxPc4g2ceHf" class="empty-actions">
+      <button data-page-node-id="39cSxBMdCL5IQPlkG4KvhQ" class="btn primary" id="btnImportBig"><!--pnid:hBIfx2XAXAh4wnnOBmZdM6-->导入本地书籍</button>
+      <button data-page-node-id="xP9HyYuHCihq3hDnzqVNG1" class="btn" id="btnDiscoverBig"><!--pnid:TotynlLB0M4wXUVrZXTLR2-->打开书库</button>
+    </div>
+  </div>
+</main>
+
+<!--pnid:8bqpts2Kpct9HGqOlGGh8f--><!-- ===================== 阅读器 ===================== -->
+<main data-page-node-id="lmedqOPau0hwvhvsHNZ2Lf" class="view" id="view-reader">
+  <!-- 顶部透明热区：鼠标靠近才显现阅读工具，专注态下移除 -->
+  <div id="toolHotZone" aria-hidden="true"></div>
+  <!-- 阅读动作组：已从常驻顶栏移出，改为悬停显现的上下文工具（全部 id 保留） -->
+  <div class="top-actions" hidden id="readerActions">
+    <button class="tb" id="btnToc" title="目录 (Ctrl+T)"><svg class="ico sm"><use href="#i-toc"/></svg><span class="lbl">目录</span></button>
+    <button class="tb" id="btnSearch" title="全文搜索 (Ctrl+F)"><svg class="ico sm"><use href="#i-search"/></svg><span class="lbl">搜索</span></button>
+    <button class="tb" id="btnAddBookmark" title="添加书签 (Ctrl+B)"><svg class="ico sm"><use href="#i-bookmark"/></svg><span class="lbl">书签</span></button>
+    <button class="tb" id="btnAddNote" title="写笔记 (Ctrl+N)"><svg class="ico sm"><use href="#i-note"/></svg><span class="lbl">笔记</span></button>
+    <button class="tb" id="btnReadAloud" title="语音朗读 (Ctrl+R)"><svg class="ico sm"><use href="#i-volume"/></svg><span class="lbl">朗读</span></button>
+    <button class="tb" id="btnReadFromSelection" title="先在正文里选中文字，再从选中处开始朗读"><svg class="ico sm"><use href="#i-select"/></svg><span class="lbl">选段朗读</span></button>
+    <button class="tb" id="btnLocateReading" title="定位到当前朗读的句子" hidden><svg class="ico sm"><use href="#i-locate"/></svg><span class="lbl">定位朗读</span></button>
+    <button class="tb" id="btnPanel" title="书签与笔记栏 (Ctrl+Shift+B)"><svg class="ico sm"><use href="#i-panel"/></svg><span class="lbl">侧栏</span></button>
+  </div>
+  <div data-page-node-id="PYXNu82pyXd8tCEHmvvlSf" class="reader-layout">
+    <!--pnid:dLTurrt3HcMI1kqUznN4md--><!-- 左：目录 -->
+    <aside data-page-node-id="f5BDWZX8Dr7yG6ethJzInR" class="sidebar" id="tocSidebar">
+      <div data-page-node-id="NvV4zlegwKZ1sJ8NSzvAzP" class="side-head">
+        <strong data-page-node-id="t2jCPwg3DaRAQ3tovOdBMA"><!--pnid:EDlAoEZ54jCkCu32giglns-->目录</strong>
+        <input data-page-node-id="xS3aQmZlNLBGJAUcSm9zL8" autocomplete="off" id="tocFilter" placeholder="筛选目录…" type="search">
+      </div>
+      <div data-page-node-id="ITFUPFWjquULlF5yk1lsM9" class="toc-list" id="tocList"></div>
+      <div data-page-node-id="laGENtXFMtIYyaZi4T3sUh" class="side-foot"><span data-page-node-id="UVt3Hs5hzQlQyJomC7esRN" id="tocCount"></span></div>
+    </aside>
+
+    <!--pnid:n38z0RnWapYiwYkihlzcV2--><!-- 中：正文 -->
+    <section data-page-node-id="ybd71MLYqdI866oPR06tAE" class="reader-main">
+      <div data-page-node-id="F5skvlo7mww9P2EB23Fw5P" class="reader-toolbar">
+        <button data-page-node-id="QPEDPCRSB3LVZKWxtGNaYa" class="tb" id="btnBackShelf" title="返回书架"><svg class="ico sm"><use href="#i-back"/></svg><span class="lbl">书架</span></button>
+        <span data-page-node-id="7PKc3kKX4h8CIw7U9eThOg" class="sep"></span>
+        <span data-page-node-id="Gp4FEdiWm6l8xrm37KDnXo" class="reader-book-title" id="readerBookTitle"><!--pnid:Wzf3oPR4NmiwF4rgoPDvRd-->—</span>
+        <span data-page-node-id="H9JkTyyWFTk9mbKqsQaTIj" class="grow"></span>
+        <div data-page-node-id="Ch8V3umBsy8LFUUjujpsCw" class="font-ctl">
+          <button data-page-node-id="mfkV24gJnsatK96aBjaECg" class="tb sq" id="btnFontDown" title="减小字号 (Ctrl+-)"><!--pnid:OQDaWFv53SlrGayEnIVX2w-->A−</button>
+          <span data-page-node-id="CTbBElmyS1GNfCSnhgvEoD" id="fontSizeLabel"><!--pnid:u0Uu6wSmXKi4tEft9kAgMS-->19</span>
+          <button data-page-node-id="74pzAxzw3PMSGjAztsPpf6" class="tb sq" id="btnFontUp" title="增大字号 (Ctrl+=)"><!--pnid:3v5sePdq0jxBAPl8R6lRso-->A＋</button>
+        </div>
+        <button data-page-node-id="B5wYdo1ILRHSHa1DL7QJ0N" class="tb sq" id="btnThemeQuick" title="切换深色 (Ctrl+D)"><svg class="ico sm"><use href="#i-moon" id="themeQuickIcon"/></svg></button>
+        <button data-page-node-id="ghX6ySgTnzUjMqTftoiPdc" class="tb sq" id="btnGoto" title="跳到指定位置 (Ctrl+L)"><svg class="ico sm"><use href="#i-jump"/></svg></button>
+        <button data-page-node-id="Yg2LQQdDX8rncC8Uw31Fs7" class="tb sq" id="btnFull" title="全屏 (F11)"><svg class="ico sm"><use href="#i-full"/></svg></button>
+      </div>
+
+      <div data-page-node-id="J8ui7YiujNERPNlz9TOirE" class="reader-scroll" id="readerScroll" tabindex="0">
+        <div data-page-node-id="uRWAEDXsk2mPFzWEDH7535" class="reader-content" id="readerContent"></div>
+        <div data-page-node-id="tqIo3sCVqNWtcw0QrDoHr8" class="reader-end" id="readerEnd"><!--pnid:Tml0iiBOUuOnCWUt4YpDq1-->— 全书完 —</div>
+      </div>
+
+      <div data-page-node-id="SZORA5YKU8T4tEy8mm4qLe" class="selection-bar" hidden id="selectionBar">
+        <button data-page-node-id="25sMzHQAf6FBcdYfTIyjRg" data-act="copy"><!--pnid:ma2vHfaZTjAH45Dlb3VmoC-->复制</button>
+        <button data-page-node-id="MMxSbOVa4LeQBmUif5B8Jd" data-act="bookmark"><!--pnid:iivea41OOM9TmbUThq1tVt-->加书签</button>
+        <button data-page-node-id="JEXzyDrV9JpHqmpir1reGz" data-act="note"><!--pnid:cjNrxyTKkBRd6DTrP92izA-->写笔记</button>
+        <button data-page-node-id="ZVZ9oyFcpJcp4nvXT1JmqJ" data-act="highlight"><!--pnid:uWtCsH9RzTgrf5fWJdm77H-->高亮</button>
+      </div>
+
+      <div data-page-node-id="vEsyMWu3QjKe0oOQHFF0BR" class="statusbar">
+        <button data-page-node-id="X58dIwUZANXi6yBQoP5pk3" class="tb sq" id="btnPrevChapter" title="上一章 (←)"><!--pnid:ORuQE40YBTK96znp6h44xC-->‹</button>
+        <span data-page-node-id="JY7i3ojFwTlqWtvpfYIHPb" class="status-chapter" id="chapterLabel"><!--pnid:lC5K0pdd5ksJi1AsY3l5cQ-->—</span>
+        <button data-page-node-id="J0TbZbRwulZuGTrgYuiLmd" class="tb sq" id="btnNextChapter" title="下一章 (→)"><!--pnid:6puL9KA4sHO6inkaw2YrSw-->›</button>
+        <span data-page-node-id="lMzpT0dbjgXK7bKGhm9LMH" class="sep"></span>
+        <input data-page-node-id="AXICaPe4mhM4SWVfId6i3b" id="progressBar" max="1000" min="0" title="拖动跳转进度" type="range" value="0">
+        <span data-page-node-id="q4KCMkwmMulvMp5s9tkPli" class="status-num" id="progressLabel"><!--pnid:UVCsVM431bnRucgKqUYrke-->0%</span>
+        <span data-page-node-id="OJj93NkOy8szObLzaZ0C9J" class="sep"></span>
+        <span data-page-node-id="RX9bMVlS0gSqhUeZyq7P0s" class="status-num" id="pageLabel"></span>
+        <span data-page-node-id="ITEbwspgHzAorBeaDanNtY" class="grow"></span>
+        <span data-page-node-id="BukFpRyeKp92NHYH2US4in" class="status-hint" id="statusHint"><!--pnid:rVuSwdOjxhs0DnUn3weo8s-->滚轮 / PgUp·PgDn 翻页 · 空格下一屏</span>
+      </div>
+    </section>
+
+    <!--pnid:RJc7qPUQslguZukv3BmrFS--><!-- 右：书签笔记 -->
+    <aside data-page-node-id="0s3kc2KyPhxOXoTp2yXb9D" class="sidebar right" hidden id="panelSidebar">
+      <div data-page-node-id="gqvLY2lDY68xOqSb8ki5JB" class="side-head">
+        <div data-page-node-id="q8tOHAJIWvV9JCBRJmANfO" class="tabs">
+          <button data-page-node-id="l1fSLl7jYPKXWinE0WkjnG" class="tab active" data-tab="bookmarks"><!--pnid:ggo4yeYddMJ21KMcReIhe9-->书签</button>
+          <button data-page-node-id="LUHzgvgCH5cZLZ1HLro1J8" class="tab" data-tab="notes"><!--pnid:axGXaswBySjQGgtGWXnH3p-->笔记</button>
+        </div>
+        <button data-page-node-id="fgndGDCVjybKYJVibavmks" class="tb sq" id="btnExportNotes" title="导出为 Markdown"><svg class="ico sm"><use href="#i-export"/></svg></button>
+      </div>
+      <div data-page-node-id="XKEyY4JP96lr1z8jGGdMBP" class="panel-list" id="panelList"></div>
+    </aside>
+  </div>
+</main>
+
+<!--pnid:eEBnhdLRkTOpx3viRfurkj--><!-- ===================== 书库 ===================== -->
+<main data-page-node-id="ZTkO9E2QbsKwi9wo79V46z" class="view" id="view-discover">
+  <div data-page-node-id="T77brxdDoaJYtk1HIikP3M" class="discover-head">
+    <div data-page-node-id="txGdCp6Fq2OYwJqIwGQ5a6">
+      <h1 data-page-node-id="0PIps9zcRxavGf6UILuF4t"><!--pnid:19hNd5DFHexj9iLwVMzPqg-->书库</h1>
+      <p data-page-node-id="c28dbQTYwqRVRnol5b61F6" class="sub"><!--pnid:7fOi4ZTs7x6bow7IPYH8IZ-->OPDS 开放目录 · 搜索并下载到本地书架</p>
+    </div>
+    <div data-page-node-id="TDSiuQcJvRZ0LE4bn2pxVx" class="discover-tools">
+      <select data-page-node-id="sShoJUSMmq8lHnfAQ0lMKU" id="sourceSelect" title="选择书源"></select>
+      <button data-page-node-id="g3cOAwly1aDCX1436hj6qM" class="btn" id="btnAddSource"><svg class="ico sm"><use href="#i-plus"/></svg><span class="lbl">添加书源</span></button>
+    </div>
+  </div>
+  <div data-page-node-id="FFyXrVJjhUQP0EAHoqxHgo" class="discover-search">
+    <input data-page-node-id="UZkQpDSUYtB3S2GIzpzXuC" autocomplete="off" id="discoverSearch" placeholder="输入书名或作者，回车搜索；留空则浏览书库首页" type="search">
+    <button data-page-node-id="AOKdbGJmw7ffTkfNs7wRVp" class="btn primary" id="btnSearchGo"><!--pnid:Gh5vpsRHJgXc3Ck6MMWpbx-->搜索</button>
+    <button data-page-node-id="d3GLpOWsafYYFD5wH8MO4Z" class="btn" id="btnBrowse"><!--pnid:ZSgztXMXC6ojAV260aEK5y-->浏览首页</button>
+    <button data-page-node-id="J0NtNTQvyFpNCvc2ubvlhT" class="btn ghost" hidden id="btnMore"><!--pnid:EZzeUlq2zwOVDdjTzQ1C4r-->加载更多</button>
+  </div>
+  <div data-page-node-id="rte1xqrttdjXZtLQjdgRXG" class="discover-status" id="discoverStatus"></div>
+  <div data-page-node-id="IoxNAM5n4vqvlcedUi2Zy1" class="discover-list" id="discoverList"></div>
+</main>
+
+<!-- ===================== RSS 订阅 ===================== -->
+<main class="view" id="view-rss">
+  <div class="rss-layout" id="rssLayout">
+    <aside class="rss-sidebar" id="rssSidebar">
+      <div class="side-head"><strong>分类</strong><button class="tb sq" id="btnRssManageCategory" title="管理分类与订阅源归类"><svg class="ico sm"><use href="#i-settings"/></svg></button></div>
+      <div class="rss-cat-list" id="rssCategoryList"></div>
+      <div class="side-head rss-side-sep"><strong>订阅源</strong><button class="tb sq" id="btnRssAddFeed" title="添加订阅源"><svg class="ico sm"><use href="#i-plus"/></svg></button></div>
+      <div class="rss-feed-list" id="rssFeedList"></div>
+      <div class="side-foot"><button class="tb" id="btnRssRefresh"><svg class="ico sm"><use href="#i-refresh"/></svg><span class="lbl">刷新全部</span></button></div>
+    </aside>
+    <section class="rss-main">
+      <div class="rss-toolbar">
+        <button class="tb" id="btnRssBack" hidden><svg class="ico sm"><use href="#i-back"/></svg><span class="lbl">返回</span></button>
+        <span class="reader-book-title" id="rssTitle">RSS 订阅</span>
+        <span class="grow"></span>
+        <span class="rss-tools" id="rssArticleTools" hidden>
+          <button class="tb" id="btnRssReadAloud" title="语音朗读本篇 (Ctrl+R)"><svg class="ico sm"><use href="#i-volume"/></svg><span class="lbl">朗读</span></button>
+          <button class="tb" id="btnRssReadFromSelection" title="先在正文里选中文字，再点这里从选中处开始朗读"><svg class="ico sm"><use href="#i-select"/></svg><span class="lbl">选段朗读</span></button>
+          <button class="tb" id="btnRssTranslate" title="整篇一键翻译"><svg class="ico sm"><use href="#i-translate"/></svg><span class="lbl">翻译全文</span></button>
+          <div class="rss-mode-switch" id="rssModeSwitch" hidden>
+            <button data-mode="original" class="active">原文</button>
+            <button data-mode="translated">译文</button>
+            <button data-mode="dual">对照</button>
+          </div>
+        </span>
+      </div>
+      <div class="rss-status" id="rssStatus"></div>
+      <!-- 新闻首页：5 条大图头条 + 次条网格 + 最新流；有筛选时自动退回下方列表 -->
+      <div id="rssFrontPage" hidden></div>
+      <div class="rss-list" id="rssList"></div>
+      <div class="rss-article" id="rssArticle" hidden>
+        <h1 class="rss-article-title" id="rssArticleTitle"></h1>
+        <div class="rss-article-meta" id="rssArticleMeta"></div>
+        <div class="rss-article-hero" id="rssArticleHero" hidden></div>
+        <div class="rss-article-body" id="rssArticleBody"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!--pnid:HRB3G8RjTrxCikPgZJZiLs--><!-- ===================== 对话框 ===================== -->
+<div data-page-node-id="YKjZIb53XnmU95K3apI1J9" class="modal-mask" hidden id="modalMask"></div>
+
+<div data-page-node-id="UckUkIEOsxAsBw9uszhMFw" class="dialog" hidden id="dlgSettings">
+  <div data-page-node-id="cbb7eAHHdlaF1YFYI2XwK7" class="dlg-head"><strong>设置</strong><button data-page-node-id="mhqi9iWLLEiW7ESWtmbaUQ" class="tb sq" data-close>×</button></div>
+  <div id="settingsTabs">
+    <button data-pane="reading" class="active">阅读排版</button>
+    <button data-pane="window">界面与窗口</button>
+    <button data-pane="translate">AI 翻译</button>
+    <button data-pane="voice">语音朗读</button>
+  </div>
+  <div data-page-node-id="mrLLONjSctMMfjZOvdKG6b" class="dlg-body">
+
+    <!-- ============ 分区 1：阅读排版（全部沿用原有字段与存储键） ============ -->
+    <div class="settings-pane active" data-pane="reading">
+      <div class="setting-row"><label>正文字体</label>
+        <select id="setFont">
+          <option value="serif">衬线（宋体 / 适合长文）</option>
+          <option value="sans">黑体（无衬线）</option>
+          <option value="mono">等宽</option>
+          <option value="kai">楷体</option>
+        </select>
+      </div>
+      <div class="setting-row"><label>字号 <b id="setSizeVal">19</b> px</label><input id="setSize" max="34" min="13" step="1" type="range"></div>
+      <div class="setting-row"><label>行距 <b id="setLineVal">1.75</b></label><input id="setLine" max="2.6" min="1.2" step="0.05" type="range"></div>
+      <div class="setting-row"><label>页宽 <b id="setWidthVal">780</b> px</label><input id="setWidth" max="1200" min="520" step="20" type="range"></div>
+      <div class="setting-row"><label>阅读背景</label><div class="bg-chips" id="setBg"></div></div>
+      <div class="setting-row"><label>一次翻页滚动 <b id="setStepVal">92</b>%</label><input id="setStep" max="100" min="50" step="2" type="range"></div>
+      <div class="setting-row"><label>翻页动画</label><label class="switch"><input id="setSmooth" type="checkbox"><span>平滑滚动</span></label></div>
+      <p class="hint-text">以上六档背景与字号、行距、页宽、字体只作用于阅读正文画布，界面主题与之互相独立。</p>
+    </div>
+
+    <!-- ============ 分区 2：界面与窗口 ============ -->
+    <div class="settings-pane" data-pane="window">
+      <div class="setting-row"><label>界面主题</label>
+        <div class="chips" id="setTheme">
+          <button data-v="system">跟随系统</button><button data-v="light">浅色</button><button data-v="dark">深色</button>
+        </div>
+      </div>
+      <div class="setting-row"><label>启动行为</label><label class="switch"><input id="setAutoOpen" type="checkbox"><span>打开时自动回到上次阅读</span></label></div>
+      <div class="setting-row"><label>视觉效果</label><label class="switch"><input id="setReduceTransparency" type="checkbox"><span>降低透明度（磨砂改为实色）</span></label></div>
+      <p class="hint-text">默认跟随系统的「透明效果」设置；网页便携版在本机打开时会自动使用实色。关闭后文字对比度更高、滚动更省电。</p>
+      <div class="setting-row"><label>数据目录</label><span class="hint-text" id="setDataDir">—</span></div>
+      <div class="setting-sep">键盘</div>
+      <p class="hint-text">Ctrl+K 打开命令面板，可以搜索并到达全部功能；Ctrl+1 / 2 / 3 切换书架 / 书库 / RSS；F9 进入专注阅读（再按一次退出）。</p>
+    </div>
+
+    <!-- ============ 分区 3：AI 翻译 ============ -->
+    <div class="settings-pane" data-pane="translate">
+      <div class="setting-sep">AI 翻译（RSS 阅读器 · 用户自带 API，仅存本地）</div>
+      <div class="setting-row"><label>启用翻译功能</label><label class="switch"><input id="setTranslateEnabled" type="checkbox"><span>允许使用 AI 翻译</span></label></div>
+      <div class="setting-row"><label>API Base URL</label><input id="setApiBase" type="text" placeholder="https://api.openai.com/v1" style="flex:1"></div>
+      <div class="setting-row"><label>API Key</label><input id="setApiKey" type="password" placeholder="sk-...（仅存本地）" style="flex:1"></div>
+      <div class="setting-row"><label>模型</label><input id="setModel" type="text" placeholder="gpt-4o-mini" style="flex:1"></div>
+      <div class="setting-row"><label>目标语言</label><input id="setTargetLang" type="text" placeholder="简体中文" style="flex:1"></div>
+      <div class="setting-row"><label>缓存上限 <b id="setCacheLimitVal">500</b> 条</label><input id="setCacheLimit" type="range" min="50" max="5000" step="50" style="flex:1"></div>
+      <div class="setting-row"><label>缓存状态</label><span class="hint-text" id="setCacheStats">—</span> <button class="btn ghost" id="btnClearCache">清空缓存</button></div>
+      <p class="hint-text">兼容 OpenAI / DeepSeek / 通义 / Kimi / Ollama 等。译文按段落缓存，命中不消耗 token；超过上限自动删除最旧缓存。</p>
+    </div>
+
+    <!-- ============ 分区 4：语音朗读 ============ -->
+    <div class="settings-pane" data-pane="voice">
+      <div class="setting-sep">语音朗读（Edge 神经网络语音 · 精选音色 · 免费免 key）</div>
+      <div class="setting-row"><label>音色</label><select id="setTtsVoice" style="flex:1"></select></div>
+      <div class="setting-row"><label>氛围</label><select id="setTtsMood" style="flex:1"></select></div>
+      <div class="voice-preview" id="voicePreview">
+        <div class="vp-persona" id="vpPersona">—</div>
+        <div class="vp-hook" id="vpHook">选择一个音色查看说明</div>
+        <button class="btn" id="btnVoiceTry" type="button">▶ 试听这句</button>
+      </div>
+      <div class="setting-row"><label>语速覆盖 <b id="setTtsRateVal">跟随氛围</b></label><input id="setTtsRate" type="range" min="-30" max="30" step="1" value="0" style="flex:1"></div>
+      <div class="setting-row"><label>音调覆盖 <b id="setTtsPitchVal">跟随氛围</b></label><input id="setTtsPitch" type="range" min="-20" max="20" step="1" value="0" style="flex:1"></div>
+      <div class="setting-row"><label>朗读缓存上限 <b id="setTtsCacheVal">500</b> 条</label><input id="setTtsCacheLimit" type="range" min="50" max="5000" step="50" style="flex:1"></div>
+      <div class="setting-row"><label>缓存状态</label><span class="hint-text" id="setTtsCacheStats">—</span> <button class="btn ghost" id="btnTtsClearCache" type="button">清空缓存</button></div>
+      <p class="hint-text">音色基于微软 Edge 神经网络语音；不同氛围由语速、音调、音量与句间留白组合实现。音频按「文本＋音色＋氛围」缓存，重复朗读不重复消耗；超过上限滚动删除最旧。首次朗读需联网。想从中间开始听：在正文里选中任意文字，用 Ctrl+K 搜索「选段朗读」。</p>
+    </div>
+
+  </div>
+  <div data-page-node-id="gXdT3FFGxYR4uHdgwfDJV8" class="dlg-foot"><button data-page-node-id="pCqtG5yFOSEMVoH5lPA7ag" class="btn primary" data-close>完成</button></div>
+</div>
+
+<div data-page-node-id="z7Kaoqj8ChvuQNi4ooYtBE" class="dialog" hidden id="dlgNote">
+  <div data-page-node-id="xbmcDVFlvrvLXXSFfbCR9e" class="dlg-head"><strong data-page-node-id="KT4p6kauaua050f6KirrFC" id="noteDlgTitle"><!--pnid:B9U3s2csN3xILbKSbzHxtm-->写笔记</strong><button data-page-node-id="j8SwdmUd8DlHzqHKX7R9mP" class="tb sq" data-close><!--pnid:2AT9nWJ3EdfuoNc0p4saaU-->×</button></div>
+  <div data-page-node-id="0wZ2voTzttxiN44PaCB9xa" class="dlg-body">
+    <label data-page-node-id="PzoBIGKQkT3rm64pY2xika" class="field-label"><!--pnid:tDRHp9zB6Q8uCsL3zjZahR-->原文摘录</label>
+    <textarea data-page-node-id="hCEOQBtGkIz140naBBxSJm" id="noteQuote" placeholder="选中正文后自动带入" rows="3"></textarea>
+    <label data-page-node-id="1FXLx83dMkZ3BFvLTb5QyS" class="field-label"><!--pnid:ohjpVA4CwMezzwXogGPj9d-->我的想法</label>
+    <textarea data-page-node-id="TxT3Ea6Ego8VTInNzubZwS" id="noteContent" placeholder="写下你的想法…（Ctrl+Enter 保存）" rows="6"></textarea>
+  </div>
+  <div data-page-node-id="CMB1hqQg62HPKHTZZurVSe" class="dlg-foot"><button data-page-node-id="7Bry0Dx28XpehhkXiXTRfm" class="btn" data-close><!--pnid:okXF5y97p505M5fSmtZYax-->取消</button><button data-page-node-id="Kzc6TYUz4hQU3HPCAhNIg2" class="btn primary" id="btnNoteSave"><!--pnid:tx4NNfufnqA44eiu0gp2jp-->保存</button></div>
+</div>
+
+<div data-page-node-id="nyMqqYlu9yDj9KHQTgMktn" class="dialog small" hidden id="dlgGoto">
+  <div data-page-node-id="OBsSc3l8hxaU6cpBCdKz51" class="dlg-head"><strong data-page-node-id="objtZxeeZCZZmekOQlc3De"><!--pnid:7IYM1zmWc9O0DGEHUo8e25-->跳转到</strong><button data-page-node-id="g7r8BUt3YQXYxrYDag2uUK" class="tb sq" data-close><!--pnid:8QMGVcX9F8ZJAXXcIxNusy-->×</button></div>
+  <div data-page-node-id="CAvrn7vi6UMNvAWGhzPcNn" class="dlg-body">
+    <p data-page-node-id="8DwV8qaJ9HcCKtaAqMUJnP" class="hint-text"><!--pnid:BhkBRFjwmnc85qb5nmkrWB-->输入百分比（如 <code data-page-node-id="HCkrZ4zeV1XpDTymjJLdvA" data-pnid-children="Fqe0yW6ynDvoq397QTXea9">45%</code><!--pnid:CDGppmG2Y7s1resJbzeFtI-->）、章节序号（如 <code data-page-node-id="fGaOxrRMbm7byeaTOBEkQk" data-pnid-children="PRQ9mxi5c0ZtKvFDpiJ6lI">12</code><!--pnid:tTTA91V0iyp6sMFBTOuG35-->），或 PDF 页码（如 <code data-page-node-id="bhqFlDKYfo3Y233V9xC4Gc" data-pnid-children="6i3HGbTdpw12wk0PnoZ4Vp">p30</code><!--pnid:shPxYNUZ1hSoXQPKrjidno-->）。</p>
+    <input data-page-node-id="ZcaN5UyJvmCFDaJBgHetU4" autocomplete="off" id="gotoInput" placeholder="45% / 12 / p30" type="text">
+  </div>
+  <div data-page-node-id="hshWmwrVYyX5xzDfoBH3Yd" class="dlg-foot"><button data-page-node-id="fgcdmqojJL4XoQJb8UMpDn" class="btn primary" id="btnGotoOk"><!--pnid:VS4amtzr321nPPoVu7scN2-->跳转</button></div>
+</div>
+
+<div data-page-node-id="EBU7ALCw2ebQyzWRwfmswO" class="dialog wide" hidden id="dlgSearch">
+  <div data-page-node-id="LL8gJN4jZBArkhaSMT4fBB" class="dlg-head"><strong data-page-node-id="noymCIHeZLGASxgcp9EAKH"><!--pnid:NoSsPnLULLbwEJVaBdUYtB-->全文搜索</strong><button data-page-node-id="Va6R5CQk7S94RB8xlTYkgz" class="tb sq" data-close><!--pnid:VdXlYXW5ZBc7JRQvcw8FZg-->×</button></div>
+  <div data-page-node-id="C8cRq6QskyvVRl64Vq2cba" class="dlg-body">
+    <input data-page-node-id="ltIcttyrGZMnJUi1arQJvP" autocomplete="off" id="searchInput" placeholder="在全书里查找…" type="search">
+    <div data-page-node-id="u2LF7jIFUE8igN3ANQp46k" class="hint-text" id="searchStatus"></div>
+    <div data-page-node-id="KGy5CGiWGtsUvxScRmY89c" class="search-results" id="searchResults"></div>
+  </div>
+</div>
+
+<div data-page-node-id="NyqcsUHaQaWpAiEhjfRIxr" class="dialog" hidden id="dlgSource">
+  <div data-page-node-id="WE4ajfnhJIrezx8rhQtk2W" class="dlg-head"><strong data-page-node-id="FAhJfaMsIV5kvzy4zLnNkV"><!--pnid:04hUPLqQScXX8edxu5koph-->添加 OPDS 书源</strong><button data-page-node-id="EdIaBK2fbOwC2FvJu2Uqsg" class="tb sq" data-close><!--pnid:Liva6l31q2nyEwDKLPV3LP-->×</button></div>
+  <div data-page-node-id="YuzjsxTxCAm4mJfUxaMQU3" class="dlg-body">
+    <label data-page-node-id="c4ZRyx0NjahOaOhfowdFY2" class="field-label"><!--pnid:BG1kSnEK6DWeAvKimP6ouT-->名称</label><input data-page-node-id="1GAIuiQdIGffgSE1PSVpmO" id="srcName" placeholder="例如：我的 Calibre 书库" type="text">
+    <label data-page-node-id="z775F0N4ZLyFaLbF4iLpPf" class="field-label"><!--pnid:3EvuvtGVtIrA9ZpgOlCtw9-->地址</label><input data-page-node-id="7TPWbGkxKEA8Qz0MwYCNpS" id="srcUrl" placeholder="http://192.168.1.10:8080/opds" type="text">
+    <label data-page-node-id="v3EJEttIaHJVywb08GGq6k" class="field-label"><!--pnid:DPwef2Q5J2G2r6L1ieGLiU-->搜索模板（可选，含 {searchTerms}）</label><input data-page-node-id="aHQi7RkQ7z0OCkCM8e9fE6" id="srcTpl" placeholder="留空则自动发现" type="text">
+    <label data-page-node-id="ZWKd7pFrYUQCEYFwUUiy9V" class="field-label"><!--pnid:Ub4WGlDneMb625cyiL7pXu-->用户名 / 密码（可选，Basic Auth）</label>
+    <div data-page-node-id="zdDdYjsaxvdCXPwoH5GQ18" class="two-col"><input data-page-node-id="5cqiyXW2tsdVa4TFuUgBMb" id="srcUser" placeholder="用户名" type="text"><input data-page-node-id="BbmhByPKRsBR8eLcTR9chi" id="srcPass" placeholder="密码" type="password"></div>
+    <p data-page-node-id="5o27lunZRWxPXXfWLpy605" class="hint-text"><!--pnid:CA1iw3VyfShHkxkewCNexx-->想挂自己电脑上的正版书库：Calibre → 连接/分享 → 启动内容服务器 → 手机/本机同网络，填 <code data-page-node-id="duj4nB91tdSv01LwwQGY5D" data-pnid-children="STeOVx8p1N6wRCuq1x54C8">http://电脑IP:8080/opds</code><!--pnid:eo1TwZc5S1mWJ8oNjnaeWR-->。</p>
+  </div>
+  <div data-page-node-id="jVEkUpZRbBCXXCMxzDEopk" class="dlg-foot"><button data-page-node-id="Iv11T57o0mRd7W919PLkow" class="btn" data-close><!--pnid:nPmCNrvkWH0ZmzK6NpO3au-->取消</button><button data-page-node-id="Nt9HSszTcTfxicw0rMni7Q" class="btn primary" id="btnSrcSave"><!--pnid:mspwFlmimP1mSUJ5eRnQ7P-->添加</button></div>
+</div>
+
+<div class="dialog" hidden id="dlgRssFeed">
+  <div class="dlg-head"><strong>添加 RSS 订阅源</strong><button class="tb sq" data-close>×</button></div>
+  <div class="dlg-body">
+    <label class="field-label">feed 地址（RSS / Atom）</label>
+    <input id="rssFeedUrl" type="text" placeholder="https://example.com/feed.xml">
+    <label class="field-label">名称（可选，留空则自动读取）</label>
+    <input id="rssFeedName" type="text" placeholder="例如：少数派">
+    <label class="field-label">归入分类</label>
+    <select id="rssFeedCategory"></select>
+    <p class="hint-text">支持 RSS 2.0 / Atom / RDF。添加后会自动抓取一次。分类可在左栏的分类设置按钮里管理。</p>
+  </div>
+  <div class="dlg-foot"><button class="btn" data-close>取消</button><button class="btn primary" id="btnRssFeedSave">添加</button></div>
+</div>
+
+<div class="dialog" hidden id="dlgRssCategory">
+  <div class="dlg-head"><strong>管理分类与订阅源</strong><button class="tb sq" data-close>×</button></div>
+  <div class="dlg-body">
+    <p class="hint-text">内置七个分类不能删除；自定义分类可新建、改名、删除。删除分类不会删订阅源，只会把它们移回「未分类」。</p>
+    <div class="rss-cat-add">
+      <input id="rssCatNew" type="text" placeholder="新分类名称">
+      <button class="btn" id="btnRssCatAdd">新建</button>
+    </div>
+    <div class="rss-cat-manage" id="rssCatManage"></div>
+    <div class="setting-sep">订阅源归类</div>
+    <div class="rss-cat-feeds" id="rssCatFeeds"></div>
+  </div>
+  <div class="dlg-foot"><button class="btn primary" data-close>完成</button></div>
+</div>
+
+<div data-page-node-id="QtHWnRrwWKKKChlb0bhNlM" class="dialog wide" hidden id="dlgDetail">
+  <div data-page-node-id="KnA2WjCk1uXGzbg7aO6v1H" class="dlg-head"><strong data-page-node-id="hwUpLbx49H4ki0ewM42guq" id="detailTitle"><!--pnid:eBGufO3kIiF23fjEkbTbYG-->书籍详情</strong><button data-page-node-id="Ms7AJGL5zqcA3qHJ0mB99a" class="tb sq" data-close><!--pnid:RYuHzalTczETPZsubxyqOb-->×</button></div>
+  <div data-page-node-id="7Gic4yFI4T3wBE7Tkly0p5" class="dlg-body"><div data-page-node-id="pTIo5ub2IuLwobacZHgXtR" id="detailBody"></div></div>
+</div>
+
+<div data-page-node-id="XSjwUFmyEK5PSByFKj3RWa" class="dialog wide" hidden id="dlgHelp">
+  <div data-page-node-id="FOC7uo4LpIpNAHKbvOWuCj" class="dlg-head"><strong data-page-node-id="JxnKwIa9EY9wgdMXhYoA9D"><!--pnid:cpmgPvViBuEqI1VDZ5P4BI-->快捷键一览</strong><button data-page-node-id="1wJBfYsmGZTW3HC9mtSOo6" class="tb sq" data-close><!--pnid:Bc3wOqGO0OD5GGcxN7MwYy-->×</button></div>
+  <div data-page-node-id="nnRS6BaocPz3yxnUzkVup3" class="dlg-body"><div data-page-node-id="BflQadmeGo8do6SSgwy1Ec" id="helpBody"></div></div>
+</div>
+
+<div data-page-node-id="FFzZUMkOTzWuHyVjYAqU21" class="dialog small" hidden id="dlgConfirm">
+  <div data-page-node-id="9nNhuQhCd4pxlNkP0Y8oGm" class="dlg-head"><strong data-page-node-id="lvzcUxzvPFpwjNk9Ko5e78" id="confirmTitle"><!--pnid:9JPoD2fP0zOlbvcRgReqJU-->确认</strong></div>
+  <div data-page-node-id="UOfbA1UJSJ7n27UbCmMb4m" class="dlg-body"><p data-page-node-id="peMqEQ9IVUXXzd35dU1BLM" id="confirmText"></p></div>
+  <div data-page-node-id="DcY3p7s3ZymYOMvfMoxDaf" class="dlg-foot"><button data-page-node-id="TpWCanRbQKPn2L0fDpzFwy" class="btn" data-close><!--pnid:ALu0BovAEYsQrIWrqkj04x-->取消</button><button data-page-node-id="gLfEcWSPxBaeDj0KjLDgoa" class="btn danger" id="btnConfirmOk"><!--pnid:FtkLFtCTqRTBrfNoB9jqts-->确定</button></div>
+</div>
+
+<!-- 悬浮朗读控制条 -->
+<div class="tts-bar" hidden id="ttsBar">
+  <div class="tts-bar-main">
+    <button class="tts-btn" id="ttsPrev" title="上一段">⏮</button>
+    <button class="tts-btn tts-play" id="ttsPlayPause" title="播放/暂停">⏸</button>
+    <button class="tts-btn" id="ttsNext" title="下一段">⏭</button>
+    <button class="tts-btn" id="ttsStop" title="停止">⏹</button>
+    <button class="tts-btn" id="ttsLocate" title="定位到当前朗读的句子">◎</button>
+    <span class="tts-progress" id="ttsProgress">朗读 1/1</span>
+    <span class="tts-status" id="ttsStatus"></span>
+  </div>
+  <div class="tts-bar-side">
+    <select id="ttsQuickVoice" title="快速切换音色"></select>
+    <select id="ttsQuickMood" title="快速切换氛围"></select>
+  </div>
+  <button class="tts-close" id="ttsClose" title="关闭">×</button>
+</div>
+
+<!-- Ctrl+K 命令面板：所有被移出常驻栏的动作都在这里可达 -->
+<div id="cmdPalette" role="dialog" aria-label="命令面板" aria-hidden="true">
+  <div class="cmd-search">
+    <svg class="ico lg"><use href="#i-command"/></svg>
+    <input id="cmdInput" type="text" placeholder="搜索书籍、文章，或输入一个命令…" autocomplete="off" spellcheck="false">
+    <span class="cmd-hint">↑↓ 选择 · Enter 执行 · Esc 关闭</span>
+  </div>
+  <div id="cmdResults"></div>
+</div>
+
+<div data-page-node-id="HUbQhYKXCbbszGn7hZp40z" class="toast" hidden id="toast"></div>
+<div data-page-node-id="vbV0o9CO5fqXFfLXLyLreA" class="busy" hidden id="busy"><div data-page-node-id="pJIne6aW2avpd1Z6UVPYO8" class="spinner"></div><span data-page-node-id="SCoU3zk9KFz9XPCtt26DxP" id="busyText"><!--pnid:RGG6CaodHEonDkqzOfJ8ME-->处理中…</span></div>
+
+<script data-page-node-id="gDYaoQwKa3R78eqxC5mH9i" src="vendor/jszip.min.js"></script>
+<script data-page-node-id="bRtVXj4RaGBJIWmx6WO9Ub" src="vendor/pdf.js"></script>
+<script data-page-node-id="b75baFT9JPAwgqmzYa95dy" src="vendor/marked.min.js"></script>
+<script data-page-node-id="K91k8TMYINvKZhKH6gi4Px" src="js/platform.js"></script>
+<script data-page-node-id="aHnpBsIGIowvNfLRYliDSm" src="js/store.js"></script>
+<script data-page-node-id="2kKVIOSRsreLsnSWIAtgE0" src="js/parsers.js"></script>
+<script data-page-node-id="loV0o7zny6fzK62qswrYSk" src="js/opds.js"></script>
+<script src="js/rss.js"></script>
+<script src="js/translator.js"></script>
+<script src="js/builtinGuide.js"></script>
+<script src="js/tts/voices.js"></script>
+<script src="js/tts/reader.js"></script>
+<script src="js/tts/ui.js"></script>
+<script data-page-node-id="HvznfBF4BGuOysaODR7G6K" src="js/app.js"></script>
+<script src="js/frontpage.js"></script>
+<script src="js/shell.js"></script>
+</body>
+</html>

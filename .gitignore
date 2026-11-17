@@ -1,0 +1,52 @@
+# ===== 构建产物 / 工具链（本地有 2.5GB，绝不能进 Git）=====
+_tools/
+.gradle/
+.kotlin/
+.idea/
+build/
+*/build/
+*/app/build/
+node_modules/
+dist/
+out/
+*.apk
+*.aab
+*.exe
+*.msi
+*.zip
+*.7z
+*.asar
+
+# ===== 凭据 / 本机配置 / 用户数据（最高优先级）=====
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+local.properties
+.env
+.env.*
+!.env.example
+**/keystore/
+# 只排除各端根目录下的运行时数据目录；不能写成 **/data/，
+# 那会误伤 Android 源码包 com/latiao/reader/data/（db / parser / opds / repo）
+/android/data/
+/desktop/data/
+/web/data/
+library.json
+**/__imgcache__/
+**/__covers__/
+*.log
+
+# ===== 编辑器与系统 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+
+# ===== 工作区记录（内部文档，不入库）=====
+.workbuddy/
+*工作日志*
+*定稿*
+*提案*

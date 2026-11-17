@@ -1,0 +1,541 @@
+package com.latiao.reader.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.latiao.reader.ReaderApplication
+import com.latiao.reader.ui.theme.isDarkBg
+import com.latiao.reader.ui.theme.label
+import com.latiao.reader.ui.theme.paletteOf
+import com.latiao.reader.util.PageMode
+import com.latiao.reader.util.ReaderBg
+import com.latiao.reader.util.ReaderFont
+import com.latiao.reader.util.ReaderPrefs
+import com.latiao.reader.util.ReaderSettings
+import com.latiao.reader.util.ThemeMode
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
+    val prefs by settings.prefs.collectAsState(initial = ReaderPrefs())
+    val scope = rememberCoroutineScope()
+    val app = LocalContext.current.applicationContext as ReaderApplication
+
+    var fontSize by remember(prefs.fontSize) { mutableFloatStateOf(prefs.fontSize) }
+    var lineSpacing by remember(prefs.lineSpacing) { mutableFloatStateOf(prefs.lineSpacing) }
+
+    // 翻译设置：输入用本地状态，失焦时写回，避免每次按键都动 DataStore
+    var apiBase by remember(prefs.translateApiBase) { mutableStateOf(prefs.translateApiBase) }
+    var apiKey by remember(prefs.translateApiKey) { mutableStateOf(prefs.translateApiKey) }
+    var model by remember(prefs.translateModel) { mutableStateOf(prefs.translateModel) }
+    var targetLang by remember(prefs.translateTargetLang) { mutableStateOf(prefs.translateTargetLang) }
+    var cacheLimit by remember(prefs.translateCacheLimit) { mutableFloatStateOf(prefs.translateCacheLimit.toFloat()) }
+    var showKey by remember { mutableStateOf(false) }
+    var cacheCount by remember { mutableStateOf(-1) }
+    LaunchedEffect(Unit) { cacheCount = app.rss.translateCacheCount() }
+
+    // 语音朗读设置
+    var ttsCacheCount by remember { mutableStateOf(-1) }
+    LaunchedEffect(Unit) { ttsCacheCount = app.tts.cacheCount() }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+        ) {
+            Text("阅读设置", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(16.dp))
+
+            // 字号
+            Text("字号  ${fontSize.toInt()} sp", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("A", fontSize = 14.sp, fontFamily = fontFamilyOf(prefs.font))
+                Slider(
+                    value = fontSize,
+                    onValueChange = { fontSize = it },
+                    valueRange = 14f..32f,
+                    steps = 17,
+                    modifier = Modifier.weight(1f),
+                    onValueChangeFinished = { scope.launch { settings.setFontSize(fontSize) } }
+                )
+                Text("A", fontSize = 26.sp, fontFamily = fontFamilyOf(prefs.font))
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 行距
+            Text("行距  ${String.format("%.1f", lineSpacing)} 倍", style = MaterialTheme.typography.titleSmall)
+            Slider(
+                value = lineSpacing,
+                onValueChange = { lineSpacing = it },
+                valueRange = 1.1f..2.4f,
+                steps = 12,
+                modifier = Modifier.fillMaxWidth(),
+                onValueChangeFinished = { scope.launch { settings.setLineSpacing(lineSpacing) } }
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // 字体
+            Text("字体", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReaderFont.entries.forEach { f ->
+                    FilterChip(
+                        selected = prefs.font == f,
+                        onClick = { scope.launch { settings.setFont(f) } },
+                        label = {
+                            Text(
+                                when (f) {
+                                    ReaderFont.SANS -> "黑体"
+                                    ReaderFont.SERIF -> "宋体"
+                                    ReaderFont.MONO -> "等宽"
+                                },
+                                fontFamily = fontFamilyOf(f)
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // 翻页方式
+            Text("翻页方式", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "上下拖动滚动始终可用；这里选的是额外的翻页手势",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PageMode.entries.forEach { m ->
+                    FilterChip(
+                        selected = prefs.pageMode == m,
+                        onClick = { scope.launch { settings.setPageMode(m) } },
+                        label = {
+                            Text(
+                                when (m) {
+                                    PageMode.SCROLL -> "仅上下拖动"
+                                    PageMode.SWIPE -> "左右滑动"
+                                    PageMode.TAP -> "点击左右半屏"
+                                    PageMode.BOTH -> "滑动 + 点击"
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // 主题
+            Text("外观", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeMode.entries.forEach { m ->
+                    FilterChip(
+                        selected = prefs.themeMode == m,
+                        onClick = {
+                            scope.launch {
+                                settings.setThemeMode(m)
+                                when (m) {
+                                    ThemeMode.DARK -> if (!prefs.readerBg.isDarkBg()) settings.setReaderBg(ReaderBg.DARK)
+                                    ThemeMode.LIGHT -> if (prefs.readerBg.isDarkBg()) settings.setReaderBg(ReaderBg.WHITE)
+                                    ThemeMode.SYSTEM -> Unit
+                                }
+                            }
+                        },
+                        label = {
+                            Text(
+                                when (m) {
+                                    ThemeMode.SYSTEM -> "跟随系统"
+                                    ThemeMode.LIGHT -> "浅色"
+                                    ThemeMode.DARK -> "深色"
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 阅读背景
+            Text("阅读背景", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ReaderBg.entries.forEach { bg ->
+                    val palette = paletteOf(bg)
+                    val selected = prefs.readerBg == bg
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(palette.background)
+                                .then(
+                                    if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                    else Modifier.border(1.dp, Color.LightGray, CircleShape)
+                                )
+                                .clickable { scope.launch { settings.setReaderBg(bg) } },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("A", color = palette.text, fontSize = 16.sp)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(bg.label(), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("重力感应旋转", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "不依赖系统的「自动旋转」开关，关掉后交回系统控制",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = prefs.autoRotate,
+                    onCheckedChange = { scope.launch { settings.setAutoRotate(it) } }
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("单手悬浮球", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "可拖动吸附屏幕边缘，点开把功能收拢到下半屏",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = prefs.floatingBall,
+                    onCheckedChange = { scope.launch { settings.setFloatingBall(it) } }
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("启动时自动打开上次阅读", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "关闭后启动进入书架",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = prefs.autoOpenLast,
+                    onCheckedChange = { scope.launch { settings.setAutoOpenLast(it) } }
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("阅读时保持屏幕常亮", style = MaterialTheme.typography.bodyMedium)
+                }
+                Switch(
+                    checked = prefs.keepScreenOn,
+                    onCheckedChange = { scope.launch { settings.setKeepScreenOn(it) } }
+                )
+            }
+
+            // ================= RSS / AI 翻译 =================
+            Spacer(Modifier.height(20.dp))
+            Text("RSS · AI 翻译", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "填自己的大模型 API（兼容 OpenAI /chat/completions）。翻译按段落缓存，重复内容不重复扣费。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("启用翻译", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "关闭后文章页不会发起翻译请求",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = prefs.translateEnabled,
+                    onCheckedChange = { scope.launch { settings.setTranslateEnabled(it) } }
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = apiBase,
+                onValueChange = {
+                    apiBase = it
+                    scope.launch { settings.setTranslateApiBase(it.trim()) }
+                },
+                label = { Text("API Base URL") },
+                placeholder = { Text("https://api.openai.com/v1") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = {
+                    apiKey = it
+                    scope.launch { settings.setTranslateApiKey(it.trim()) }
+                },
+                label = { Text("API Key") },
+                placeholder = { Text("sk-...") },
+                singleLine = true,
+                visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None
+                else PasswordVisualTransformation(),
+                trailingIcon = {
+                    TextButton(onClick = { showKey = !showKey }) {
+                        Text(if (showKey) "隐藏" else "显示")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Row {
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = {
+                        model = it
+                        scope.launch { settings.setTranslateModel(it.trim()) }
+                    },
+                    label = { Text("模型") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                OutlinedTextField(
+                    value = targetLang,
+                    onValueChange = {
+                        targetLang = it
+                        scope.launch { settings.setTranslateTargetLang(it.trim()) }
+                    },
+                    label = { Text("目标语言") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Text("缓存上限  ${cacheLimit.toInt()} 条", style = MaterialTheme.typography.titleSmall)
+            Slider(
+                value = cacheLimit,
+                onValueChange = { cacheLimit = it },
+                valueRange = 50f..5000f,
+                modifier = Modifier.fillMaxWidth(),
+                onValueChangeFinished = { scope.launch { settings.setTranslateCacheLimit(cacheLimit.toInt()) } }
+            )
+            Text(
+                "达到上限后自动删除最旧的缓存",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "当前缓存 ${if (cacheCount < 0) "…" else cacheCount} 条",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = {
+                    scope.launch {
+                        app.rss.clearTranslateCache()
+                        cacheCount = app.rss.translateCacheCount()
+                    }
+                }) { Text("清空缓存") }
+            }
+
+            // ================= 语音朗读 =================
+            Spacer(Modifier.height(20.dp))
+            Text("🔊 语音朗读 · 精选音色", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "中文神经网络音色，按住试听。不同氛围由语速、音调、音量与句间留白组合实现；朗读按钮在阅读页与文章页顶部。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(10.dp))
+            Text("男声", style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary)
+            VoicePicker(
+                voices = com.latiao.reader.data.tts.TtsVoices.MALE,
+                selectedId = prefs.ttsVoiceId,
+                onSelect = { scope.launch { settings.setTtsVoice(it) } }
+            )
+            Text("女声", style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+            VoicePicker(
+                voices = com.latiao.reader.data.tts.TtsVoices.FEMALE,
+                selectedId = prefs.ttsVoiceId,
+                onSelect = { scope.launch { settings.setTtsVoice(it) } }
+            )
+
+            Spacer(Modifier.height(10.dp))
+            Text("朗读氛围", style = MaterialTheme.typography.titleSmall)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                com.latiao.reader.data.tts.TtsVoices.MOODS.values.forEach { m ->
+                    FilterChip(
+                        selected = prefs.ttsMood == m.key,
+                        onClick = { scope.launch { settings.setTtsMood(m.key) } },
+                        label = { Text(m.label, fontSize = 11.sp) }
+                    )
+                }
+            }
+            Text(
+                com.latiao.reader.data.tts.TtsVoices.mood(prefs.ttsMood).desc,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
+            Spacer(Modifier.height(10.dp))
+            Text("音频缓存上限  ${prefs.ttsCacheLimit} 段", style = MaterialTheme.typography.titleSmall)
+            Slider(
+                value = prefs.ttsCacheLimit.toFloat(),
+                onValueChange = { scope.launch { settings.setTtsCacheLimit(it.toInt()) } },
+                valueRange = 50f..2000f,
+                steps = 39
+            )
+            Text(
+                "命中缓存的段落不会重复合成，达到上限后自动删除最旧缓存",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "当前音频缓存 ${if (ttsCacheCount < 0) "…" else ttsCacheCount} 段",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = {
+                    scope.launch {
+                        app.tts.clearCache()
+                        ttsCacheCount = app.tts.cacheCount()
+                    }
+                }) { Text("清空缓存") }
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun VoicePicker(
+    voices: List<com.latiao.reader.data.tts.TtsVoices.Voice>,
+    selectedId: String,
+    onSelect: (String) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        voices.forEach { v ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selectedId == v.id) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { onSelect(v.id) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("${v.name}  ·  ${v.persona}", style = MaterialTheme.typography.bodyMedium,
+                        color = if (selectedId == v.id) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurface)
+                    Text(v.hook, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+fun fontFamilyOf(font: ReaderFont): FontFamily = when (font) {
+    ReaderFont.SANS -> FontFamily.Default
+    ReaderFont.SERIF -> FontFamily.Serif
+    ReaderFont.MONO -> FontFamily.Monospace
+}

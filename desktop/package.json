@@ -1,0 +1,18 @@
+{
+  "name": "yueshu-reader-desktop",
+  "version": "1.0.0",
+  "description": "阅书 Reader - Windows 桌面版",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "serve": "python -m http.server 8765 --directory src",
+    "pack:web": "python build-tools/pack_web.py",
+    "pack:win": "python build-tools/pack.py",
+    "test:ui": "python build-tools/smoke.py",
+    "test:web": "python build-tools/smoke_web.py"
+  },
+  "devDependencies": {
+    "electron": "33.2.0"
+  }
+}

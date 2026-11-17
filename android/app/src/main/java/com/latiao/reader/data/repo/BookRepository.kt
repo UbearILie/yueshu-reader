@@ -1,0 +1,312 @@
+package com.latiao.reader.data.repo
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import com.latiao.reader.data.db.AppDatabase
+import com.latiao.reader.data.db.BookDao
+import com.latiao.reader.data.db.BookEntity
+import com.latiao.reader.data.db.BookmarkDao
+import com.latiao.reader.data.db.BookmarkEntity
+import com.latiao.reader.data.db.NoteDao
+import com.latiao.reader.data.db.NoteEntity
+import com.latiao.reader.data.db.toEntity
+import com.latiao.reader.data.db.toModel
+import com.latiao.reader.data.parser.EpubParser
+import com.latiao.reader.data.parser.MdParser
+import com.latiao.reader.data.parser.PdfDocument
+import com.latiao.reader.data.parser.TxtParser
+import com.latiao.reader.model.Book
+import com.latiao.reader.model.BookType
+import com.latiao.reader.model.ChapterContent
+import com.latiao.reader.model.Locator
+import com.latiao.reader.model.TocEntry
+import com.latiao.reader.util.FileUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+/** 书架 / 阅读内容的唯一入口。所有磁盘与数据库操作都切换至 Dispatchers.IO。 */
+class BookRepository(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val db = AppDatabase.get(appContext)
+    private val bookDao: BookDao = db.bookDao()
+    private val bookmarkDao: BookmarkDao = db.bookmarkDao()
+    private val noteDao: NoteDao = db.noteDao()
+
+    private val epubCache = HashMap<Long, EpubParser.EpubStructure>()
+    private val tocCache = HashMap<Long, List<TocEntry>>()
+    private val txtCache = HashMap<Long, TxtParser.TxtContent>()
+    private val mdCache = HashMap<Long, MdParser.MdContent>()
+    private val chapterCache = HashMap<Long, ChapterContent>()
+    private val cacheMutex = Mutex()
+
+    val books: Flow<List<Book>> = bookDao.observeAll().map { entities ->
+        entities.map { it.toModel() }
+    }
+
+    // ------------------------------------------------------------------ 书架
+
+    suspend fun getBook(id: Long): Book? = withContext(Dispatchers.IO) {
+        bookDao.getById(id)?.toModel()
+    }
+
+    suspend fun lastReadBook(): Book? = withContext(Dispatchers.IO) {
+        bookDao.getLastRead()?.toModel()
+    }
+
+    suspend fun importBook(uri: Uri, mime: String?, name: String? = null): Book? =
+        withContext(Dispatchers.IO) {
+            val displayName = FileUtils.queryDisplayName(appContext.contentResolver, uri) ?: name
+            val type = FileUtils.typeOf(displayName, mime)
+                ?: throw IllegalArgumentException("只支持 EPUB / PDF / TXT / MD")
+            val file = FileUtils.copyToInternal(appContext, uri, type.name.lowercase(Locale.ROOT))
+            var title = displayName?.substringBeforeLast('.') ?: file.nameWithoutExtension
+            var author = ""
+            var cover: Bitmap? = null
+            when (type) {
+                BookType.EPUB -> {
+                    val structure = EpubParser.parseStructure(file)
+                    if (structure.title.isNotBlank()) title = structure.title
+                    author = structure.author
+                    cover = EpubParser.extractCover(file, structure)
+                }
+                BookType.PDF -> {
+                    runCatching {
+                        val pdf = PdfDocument(file)
+                        cover = pdf.renderPage(0, 480)
+                        pdf.close()
+                    }
+                }
+                BookType.TXT -> Unit
+                BookType.MD -> {
+                    val mdTitle = MdParser.parse(file).title
+                    if (mdTitle.isNotBlank()) title = mdTitle
+                }
+            }
+            register(file, type, title, author, cover)
+        }
+
+    suspend fun importDownloaded(
+        file: File,
+        type: BookType,
+        title: String,
+        author: String?,
+        cover: Bitmap?
+    ): Book? = withContext(Dispatchers.IO) {
+        register(file, type, title, author.orEmpty(), cover)
+    }
+
+    private suspend fun register(
+        file: File,
+        type: BookType,
+        title: String,
+        author: String,
+        cover: Bitmap?
+    ): Book = withContext(Dispatchers.IO) {
+        val entity = Book(
+            title = title,
+            author = author,
+            type = type,
+            filePath = file.absolutePath
+        ).toEntity()
+        val id = bookDao.insert(entity)
+        val bitmap = cover ?: FileUtils.generateCover(title, author, type)
+        val coverPath = FileUtils.saveCover(appContext, id, bitmap)
+        val saved = entity.copy(id = id, coverPath = coverPath)
+        bookDao.update(saved)
+        saved.toModel()
+    }
+
+    /**
+     * 把 assets/guide_android.md 作为一本书放进书架。
+     * - 首次启动：走 register() 常规导入路径，用 SharedPreferences 标记防止重复建书；
+     *   用户之后把说明移出书架，也不会再被加回来。
+     * - 之后的每次启动：若说明文案随版本更新过，就**只覆盖同名文件的内容**。
+     *   书 id、书签、笔记、阅读进度全部保留，且不重新入库。
+     *   （v1.8.0 底部导航改版后，老用户书架里那份「右上角四图标」的旧说明必须同步更新。）
+     * 全程不改动 Room 任何实体或版本。
+     */
+    suspend fun ensureBuiltinGuide(): Boolean = withContext(Dispatchers.IO) {
+        val sp = appContext.getSharedPreferences("reader_builtin", Context.MODE_PRIVATE)
+        try {
+            val text = appContext.assets.open("guide_android.md")
+                .bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val file = File(FileUtils.booksDir(appContext), "builtin_guide_android.md")
+            if (!sp.getBoolean(KEY_GUIDE, false)) {
+                file.writeText(text, Charsets.UTF_8)
+                register(file, BookType.MD, "阅书 Reader 使用说明（安卓版）", "阅书 Reader", null)
+                sp.edit().putBoolean(KEY_GUIDE, true).apply()
+                return@withContext true
+            }
+            if (!file.exists() || file.readText(Charsets.UTF_8) != text) {
+                file.writeText(text, Charsets.UTF_8)
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            android.util.Log.w("BookRepository", "内置说明注入失败", e)
+            false
+        }
+    }
+
+    suspend fun deleteBook(book: Book): Unit = withContext(Dispatchers.IO) {
+        bookDao.deleteById(book.id)
+        bookmarkDao.deleteByBook(book.id)
+        noteDao.deleteByBook(book.id)
+        FileUtils.deleteQuietly(File(book.filePath))
+        book.coverPath?.let { FileUtils.deleteQuietly(File(it)) }
+        cacheMutex.withLock {
+            epubCache.remove(book.id)
+            tocCache.remove(book.id)
+            txtCache.remove(book.id)
+            mdCache.remove(book.id)
+            chapterCache.keys.removeAll { it / 1_000_000L == book.id }
+        }
+    }
+
+    // ------------------------------------------------------------------ 目录 / 正文（带缓存）
+
+    private suspend fun epubStructure(book: Book): EpubParser.EpubStructure =
+        cacheMutex.withLock { epubCache[book.id] } ?: withContext(Dispatchers.IO) {
+            val parsed = EpubParser.parseStructure(File(book.filePath))
+            cacheMutex.withLock { epubCache[book.id] = parsed }
+            parsed
+        }
+
+    private suspend fun txtContent(book: Book): TxtParser.TxtContent =
+        cacheMutex.withLock { txtCache[book.id] } ?: withContext(Dispatchers.IO) {
+            val parsed = TxtParser.parse(File(book.filePath))
+            cacheMutex.withLock { txtCache[book.id] = parsed }
+            parsed
+        }
+
+    private suspend fun mdContent(book: Book): MdParser.MdContent =
+        cacheMutex.withLock { mdCache[book.id] } ?: withContext(Dispatchers.IO) {
+            val parsed = MdParser.parse(File(book.filePath))
+            cacheMutex.withLock { mdCache[book.id] = parsed }
+            parsed
+        }
+
+    suspend fun loadToc(book: Book): List<TocEntry> = withContext(Dispatchers.IO) {
+        cacheMutex.withLock { tocCache[book.id] }?.let { return@withContext it }
+        val toc = when (book.type) {
+            BookType.EPUB -> epubStructure(book).toc
+            BookType.TXT -> txtContent(book).toc
+            BookType.MD -> mdContent(book).toc
+            BookType.PDF -> emptyList()
+        }
+        cacheMutex.withLock { tocCache[book.id] = toc }
+        toc
+    }
+
+    suspend fun chapterCount(book: Book): Int = withContext(Dispatchers.IO) {
+        when (book.type) {
+            BookType.EPUB -> epubStructure(book).spine.size
+            BookType.TXT, BookType.MD -> 1
+            BookType.PDF -> 0
+        }
+    }
+
+    suspend fun loadChapter(book: Book, index: Int): ChapterContent = withContext(Dispatchers.IO) {
+        val key = book.id * 1_000_000L + index
+        cacheMutex.withLock { chapterCache[key] }?.let { return@withContext it }
+        val content = when (book.type) {
+            BookType.EPUB -> EpubParser.loadChapter(File(book.filePath), epubStructure(book), index)
+            BookType.TXT -> TxtParser.toChapter(txtContent(book))
+            BookType.MD -> MdParser.toChapter(mdContent(book))
+            BookType.PDF -> ChapterContent(index, "", "", emptyList())
+        }
+        cacheMutex.withLock { chapterCache[key] = content }
+        content
+    }
+
+    suspend fun loadEpubImage(book: Book, zipPath: String): Bitmap? = withContext(Dispatchers.IO) {
+        EpubParser.loadImage(File(book.filePath), zipPath)
+    }
+
+    fun openPdf(book: Book): PdfDocument = PdfDocument(File(book.filePath))
+
+    // ------------------------------------------------------------------ 进度
+
+    suspend fun saveProgress(id: Long, locator: Locator): Unit = withContext(Dispatchers.IO) {
+        bookDao.updateProgress(
+            id,
+            locator.chapterIndex,
+            locator.blockIndex,
+            locator.pageIndex,
+            locator.ratio,
+            System.currentTimeMillis()
+        )
+    }
+
+    // ------------------------------------------------------------------ 书签
+
+    suspend fun addBookmark(bookId: Long, locator: Locator, excerpt: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (bookmarkDao.countSame(
+                    bookId, locator.chapterIndex, locator.blockIndex, locator.pageIndex
+                ) > 0
+            ) {
+                return@withContext false
+            }
+            bookmarkDao.insert(
+                BookmarkEntity(
+                    bookId = bookId,
+                    chapterIndex = locator.chapterIndex,
+                    blockIndex = locator.blockIndex,
+                    pageIndex = locator.pageIndex,
+                    chapterTitle = locator.chapterTitle,
+                    excerpt = excerpt
+                )
+            )
+            true
+        }
+
+    suspend fun deleteBookmark(id: Long): Unit = withContext(Dispatchers.IO) {
+        bookmarkDao.deleteById(id)
+    }
+
+    fun bookmarks(bookId: Long): Flow<List<BookmarkEntity>> = bookmarkDao.observeByBook(bookId)
+
+    fun allBookmarks(): Flow<List<BookmarkEntity>> = bookmarkDao.observeAll()
+
+    // ------------------------------------------------------------------ 笔记
+
+    suspend fun addNote(bookId: Long, locator: Locator, quote: String, content: String): Long =
+        withContext(Dispatchers.IO) {
+            noteDao.insert(
+                NoteEntity(
+                    bookId = bookId,
+                    chapterIndex = locator.chapterIndex,
+                    blockIndex = locator.blockIndex,
+                    pageIndex = locator.pageIndex,
+                    chapterTitle = locator.chapterTitle,
+                    quote = quote,
+                    content = content
+                )
+            )
+        }
+
+    suspend fun updateNote(n: NoteEntity): Unit = withContext(Dispatchers.IO) {
+        noteDao.update(n)
+    }
+
+    suspend fun deleteNote(n: NoteEntity): Unit = withContext(Dispatchers.IO) {
+        noteDao.delete(n)
+    }
+
+    fun notes(bookId: Long): Flow<List<NoteEntity>> = noteDao.observeByBook(bookId)
+
+    fun allNotes(): Flow<List<NoteEntity>> = noteDao.observeAll()
+
+    private companion object {
+        const val KEY_GUIDE = "guide_android_v1"
+    }
+}

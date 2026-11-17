@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">阅书</string>
+    <string name="shelf_title">书架</string>
+    <string name="action_import">导入图书</string>
+    <string name="action_settings">设置</string>
+    <string name="continue_reading">继续阅读</string>
+    <string name="empty_shelf">书架还空着，点右上角导入一本书吧</string>
+</resources>
