@@ -26,23 +26,37 @@
   }
 
   // ---------------------------------------------------------------- 正文 / 文本映射
-  /** 当前正在显示的正文根节点（RSS 视图优先） */
+  /** 元素是否真的渲染在屏幕上：hidden 属性与 display:none 的祖先视图都要排除 */
+  function isRendered(el) {
+    if (!el || el.hidden) return false;
+    try { return el.getClientRects().length > 0; }
+    catch (e) { return el.offsetParent !== null; }
+  }
+
+  /** 当前正在显示的正文根节点：只认激活视图里真正可见的那一处 */
   function visibleRoot() {
-    const rss = $('#rssArticle');
-    if (rss && !rss.hidden) {
-      const b = $('#rssArticleBody');
-      if (b) return b;
+    const active = document.querySelector('.view.active');
+    if (active) {
+      const rssBox = active.querySelector('#rssArticle');
+      const rss = active.querySelector('#rssArticleBody');
+      const rc = active.querySelector('#readerContent');
+      if (rss && rssBox && isRendered(rssBox)) return rss;
+      if (rc && isRendered(rc)) return rc;
     }
+    const rss = $('#rssArticle');
+    if (rss && isRendered(rss)) { const b = $('#rssArticleBody'); if (b) return b; }
     const rc = $('#readerContent');
-    if (rc && rc.offsetParent !== null) return rc;
+    if (rc && isRendered(rc)) return rc;
     return null;
   }
 
-  /** 正文的滚动容器（书籍 / RSS 文章各一个） */
+  /** 正文的滚动容器（书籍 / RSS 文章各一个），同样只认真正可见的 */
   function scrollContainer() {
     const rss = $('#rssArticle');
-    if (rss && !rss.hidden) return rss;
-    return $('#readerScroll') || null;
+    if (rss && isRendered(rss)) return rss;
+    const rs = $('#readerScroll');
+    if (rs && isRendered(rs)) return rs;
+    return null;
   }
 
   let lastFollowText = '';
@@ -321,13 +335,18 @@
    */
   async function startReadAloud(text) {
     if (!ready) return;
+    // 试听句不受视图限制；正常朗读必须拿到「当前真正可见」的正文
+    if (!(text && text.length) && !visibleRoot()) {
+      toast('当前页面没有可朗读的内容'); return;
+    }
     const parts = text && text.length ? [text] : currentText();
     if (!parts.length || !parts[0] || !parts[0].trim()) { toast('当前页面没有可朗读的内容'); return; }
     const body = parts[0];
-    if (reader) reader.stop();                 // 每次按下都是一个新的起点
+    if (reader) reader.stop();                 // 每次按下都是一个新的起点，绝不接上一处内容
     reader.configure(settings());
+    lastFollowText = '';
+    lastUserScroll = 0;
     if (text && text.length) clearHighlight(); // 试听句没有对应正文
-    if (text && text.length) lastFollowText = '';
     await reader.speak(body, sourceKeyOf(body));
   }
 

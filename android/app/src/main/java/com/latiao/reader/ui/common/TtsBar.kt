@@ -56,7 +56,10 @@ fun TtsBar(
     val state by player.state.collectAsState()
     var showPicker by remember { mutableStateOf(false) }
 
-    if (!state.speaking && !showPicker) return
+    // 暂停 / 准备中 / 出错时都要留着面板，只有真正停止或朗读结束才消失
+    val hasSession = state.speaking || state.paused || state.loading ||
+        state.error.isNotBlank() || showPicker
+    if (!hasSession || state.hidden) return
 
     Column(
         modifier = Modifier
@@ -75,6 +78,7 @@ fun TtsBar(
                 Text(
                     if (state.loading) "准备中…"
                     else if (state.error.isNotBlank()) state.error
+                    else if (state.paused) "已暂停"
                     else "第 ${state.index + 1} / ${state.total} 段",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )

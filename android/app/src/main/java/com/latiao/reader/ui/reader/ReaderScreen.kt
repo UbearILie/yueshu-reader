@@ -161,13 +161,34 @@ fun ReaderScreen(
     }
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
+    /** 回退到「包含该字符的那一句」的句首，避免从半句话或屏幕外的段首开始读 */
+    fun visibleSentenceStart(text: String, cut: Int): Int {
+        if (cut <= 0) return 0
+        var i = cut.coerceAtMost(text.length)
+        while (i > 0 && text[i - 1] !in "。！？!?；;\n") i--
+        while (i < text.length && text[i].isWhitespace()) i++
+        return i
+    }
+
     /** 从「当前页面展示的第一句话」开始，拼出可朗读正文（跨已加载章节的连续流） */
     fun currentReadText(): String {
-        val start = listState.firstVisibleItemIndex.coerceAtLeast(0)
-        return state.flat
-            .drop(start)
-            .filter { it.block is com.latiao.reader.model.Block.Text }
-            .joinToString("\n") { (it.block as com.latiao.reader.model.Block.Text).text }
+        val flat = state.flat
+        if (flat.isEmpty()) return ""
+        val top = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+        val start = (top?.index ?: listState.firstVisibleItemIndex).coerceIn(0, flat.size - 1)
+        val sb = StringBuilder()
+        for (i in start until flat.size) {
+            val text = (flat[i].block as? com.latiao.reader.model.Block.Text)?.text ?: continue
+            val piece = if (i == start && top != null && top.offset < 0 && top.size > 0) {
+                // 顶部这一块被滚掉了一部分：按可见比例估算起点，再回退到该句句首
+                val ratio = (-top.offset.toFloat() / top.size.toFloat()).coerceIn(0f, 0.95f)
+                val cut = (text.length * ratio).toInt()
+                text.substring(visibleSentenceStart(text, cut))
+            } else text
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(piece)
+        }
+        return sb.toString().trim()
     }
     var pdfPageCount by remember { mutableIntStateOf(0) }
     /** 阅读区可视高度（px），一次「翻页」= 滚动这么多 */

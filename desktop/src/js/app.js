@@ -1074,7 +1074,7 @@
     'next-chapter': () => stepChapter(1),
     'goto': () => { if (!cur) return toast('先打开一本书'); openDlg('dlgGoto'); },
     'help': () => { buildHelp(); openDlg('dlgHelp'); },
-    'about': () => toast('阅书 Reader 桌面版 v1.9.1 · EPUB / PDF / TXT / MD', 3500)
+    'about': () => toast('阅书 Reader 桌面版 v1.9.2 · EPUB / PDF / TXT / MD', 3500)
   };
 
   function changeFont(d) {
@@ -1494,6 +1494,8 @@
   function openRssArticle(id) {
     const a = Store.article(id);
     if (!a) return;
+    // 打开新文章时结束上一篇的朗读，避免声音与正文对不上
+    try { if (window.TTSUI) window.TTSUI.stopReadAloud(); } catch (e) { /* ignore */ }
     rssCurrentArticleId = id;
     if (!a.read) Store.patchArticle(id, { read: true });
     $('#rssList').hidden = true;

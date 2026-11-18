@@ -4,8 +4,8 @@
 
 | 端 | 技术栈 | 目录 | 当前版本 |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v1.9.0 |
-| Windows 桌面 | Electron + 原生 JS | `desktop/` | v1.9.1 |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v1.9.1 |
+| Windows 桌面 | Electron + 原生 JS | `desktop/` | v1.9.2 |
 | 网页便携版 | 同上，独立分支 | `web/` | 随桌面版 |
 
 支持 EPUB（自研解析）、PDF、TXT、MD；书架 / 书签 / 笔记 / 目录、六档阅读背景、RSS 订阅与分类、AI 翻译、语音朗读。

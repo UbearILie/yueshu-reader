@@ -305,6 +305,28 @@ body:has(#toolHotZone:hover) #readerActions,
   opacity: 1; transform: translate(-50%, 0); pointer-events: auto;
 }
 #readerActions[hidden] { display: none !important; }
+
+/* 常驻朗读入口：右下角常显，避开顶部热区与底部状态栏；朗读控制条出现时让位 */
+.read-aloud-dock {
+  position: absolute; right: 18px; bottom: 62px; z-index: 46;
+  display: flex; align-items: center;
+}
+.read-aloud-dock .dock-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 9px 14px; border: 0; border-radius: 14px;
+  background: var(--glass-float); color: var(--ui-fg);
+  backdrop-filter: var(--glass-blur-float);
+  -webkit-backdrop-filter: var(--glass-blur-float);
+  box-shadow: inset 0 0 0 1px rgba(10, 132, 255, .42), var(--glass-shadow);
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  color: var(--ui-accent);
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.read-aloud-dock .dock-btn:hover {
+  background: var(--ui-accent); color: var(--ui-accent-fg);
+}
+body.has-tts .read-aloud-dock { display: none; }
+body:has(#panelSidebar:not([hidden])) .read-aloud-dock { right: 318px; }
 .reader-toolbar .tb, #readerActions .tb { border-radius: 8px; }
 .reader-book-title { font-size: 13px; font-weight: 550; }
 .font-ctl #fontSizeLabel { font-size: 12px; }
@@ -325,6 +347,7 @@ body.focus-mode .reader-toolbar,
 body.focus-mode #readerActions,
 body.focus-mode .statusbar,
 body.focus-mode .selection-bar,
+body.focus-mode .read-aloud-dock,
 body.focus-mode .reader-layout > .sidebar { display: none !important; }
 
 /* 目录 / 书签侧栏也是 chrome，可磨砂 */
@@ -541,7 +564,8 @@ body[data-ui="dark"] ::highlight(tts-current) { background-color: rgba(210, 116,
 }
 @media (prefers-reduced-transparency: reduce) {
   #topbar, .glass, .glass-float, .dialog, .toast, .tts-bar, .selection-bar,
-  .reader-toolbar, #readerActions, .statusbar, .sidebar, .rss-sidebar, #cmdPalette {
+  .reader-toolbar, #readerActions, .statusbar, .sidebar, .rss-sidebar, #cmdPalette,
+  .read-aloud-dock .dock-btn {
     backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
     background: var(--glass-solid) !important;
   }

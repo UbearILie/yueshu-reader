@@ -75,6 +75,13 @@ class TtsPlayer(private val context: Context) {
         sessionId++
         prefetchJob?.cancel()
         job?.cancel()
+        if (_state.value.paused && !_state.value.hidden) {
+            // 暂停中换音色：不自动续播，释放播放器但保留位置；恢复时重建循环
+            try { player?.stop(); player?.release() } catch (e: Exception) {}
+            player = null
+            _state.value = _state.value.copy(speaking = false, paused = true, loading = false)
+            return
+        }
         if (_state.value.speaking || _state.value.hidden) {
             val token = sessionId
             startPrefetch(token)
@@ -278,7 +285,8 @@ class TtsPlayer(private val context: Context) {
 
     fun resume() {
         if (!hasSession()) { resumeFrom(); return }
-        if (_state.value.hidden) { resumeFrom(); return }
+        // 暂停时若播放器已被作废旧缓冲（例如切换音色），从当前句重建循环继续读
+        if (_state.value.hidden || player == null || job?.isActive != true) { resumeFrom(); return }
         try { player?.start(); _state.value = _state.value.copy(paused = false, speaking = true) } catch (e: Exception) {}
     }
 

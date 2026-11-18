@@ -147,6 +147,10 @@
 
   // ================================================================ 视图
   function switchView(v) {
+    // 离开阅读类视图时停止朗读，避免声音与界面不一致
+    if (view && view !== v && (view === 'reader' || view === 'rss')) {
+      try { if (window.TTSUI) window.TTSUI.stopReadAloud(); } catch (e) { /* ignore */ }
+    }
     view = v;
     document.body.dataset.view = v;
     $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
@@ -1013,7 +1017,7 @@
     'next-chapter': () => stepChapter(1),
     'goto': () => { if (!cur) return toast('先打开一本书'); openDlg('dlgGoto'); },
     'help': () => { buildHelp(); openDlg('dlgHelp'); },
-    'about': () => toast('阅书 Reader v1.9.1 · EPUB / PDF / TXT / MD', 3500)
+    'about': () => toast('阅书 Reader v1.9.2 · EPUB / PDF / TXT / MD', 3500)
   };
 
   function changeFont(d) {
@@ -1399,6 +1403,8 @@
   function openRssArticle(id) {
     const a = Store.article(id);
     if (!a) return;
+    // 打开新文章时结束上一篇的朗读，避免声音与正文对不上
+    try { if (window.TTSUI) window.TTSUI.stopReadAloud(); } catch (e) { /* ignore */ }
     rssCurrentArticleId = id;
     if (!a.read) Store.patchArticle(id, { read: true });
     $('#rssList').hidden = true;

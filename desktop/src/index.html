@@ -130,14 +130,17 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
 <main data-page-node-id="lmedqOPau0hwvhvsHNZ2Lf" class="view" id="view-reader">
   <!-- 顶部透明热区：鼠标靠近才显现阅读工具，专注态下移除 -->
   <div id="toolHotZone" aria-hidden="true"></div>
-  <!-- 阅读动作组：已从常驻顶栏移出，改为悬停显现的上下文工具（全部 id 保留） -->
+  <!-- 阅读动作组：悬停显现的上下文工具；朗读单独常驻，全部 id 保留 -->
   <div class="top-actions" hidden id="readerActions">
     <button class="tb" id="btnToc" title="目录 (Ctrl+T)"><svg class="ico sm"><use href="#i-toc"/></svg><span class="lbl">目录</span></button>
     <button class="tb" id="btnSearch" title="全文搜索 (Ctrl+F)"><svg class="ico sm"><use href="#i-search"/></svg><span class="lbl">搜索</span></button>
     <button class="tb" id="btnAddBookmark" title="添加书签 (Ctrl+B)"><svg class="ico sm"><use href="#i-bookmark"/></svg><span class="lbl">书签</span></button>
     <button class="tb" id="btnAddNote" title="写笔记 (Ctrl+N)"><svg class="ico sm"><use href="#i-note"/></svg><span class="lbl">笔记</span></button>
-    <button class="tb" id="btnReadAloud" title="语音朗读 (Ctrl+R)"><svg class="ico sm"><use href="#i-volume"/></svg><span class="lbl">朗读</span></button>
     <button class="tb" id="btnPanel" title="书签与笔记栏 (Ctrl+Shift+B)"><svg class="ico sm"><use href="#i-panel"/></svg><span class="lbl">侧栏</span></button>
+  </div>
+  <!-- 常驻朗读入口：打开书籍就一直可见，不依赖顶部悬停热区 -->
+  <div class="read-aloud-dock" id="readAloudDock">
+    <button class="tb dock-btn" id="btnReadAloud" title="语音朗读 (Ctrl+R) · 从当前页面展示的第一句开始"><svg class="ico sm"><use href="#i-volume"/></svg><span class="lbl">朗读</span></button>
   </div>
   <div data-page-node-id="PYXNu82pyXd8tCEHmvvlSf" class="reader-layout">
     <!--pnid:dLTurrt3HcMI1kqUznN4md--><!-- 左：目录 -->
@@ -346,7 +349,7 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
       <div class="setting-row"><label>音调覆盖 <b id="setTtsPitchVal">跟随氛围</b></label><input id="setTtsPitch" type="range" min="-20" max="20" step="1" value="0" style="flex:1"></div>
       <div class="setting-row"><label>朗读缓存上限 <b id="setTtsCacheVal">500</b> 条</label><input id="setTtsCacheLimit" type="range" min="50" max="5000" step="50" style="flex:1"></div>
       <div class="setting-row"><label>缓存状态</label><span class="hint-text" id="setTtsCacheStats">—</span> <button class="btn ghost" id="btnTtsClearCache" type="button">清空缓存</button></div>
-      <p class="hint-text">音色基于微软 Edge 神经网络语音；不同氛围由语速、音调、音量与句间留白组合实现。音频按「文本＋音色＋氛围」缓存，重复朗读不重复消耗；超过上限滚动删除最旧。首次朗读需联网。想从中间开始听：在正文里选中任意文字，用 Ctrl+K 搜索「选段朗读」。</p>
+      <p class="hint-text">音色基于微软 Edge 神经网络语音；不同氛围由语速、音调、音量与句间留白组合实现。音频按「文本＋音色＋氛围」缓存，重复朗读不重复消耗；超过上限滚动删除最旧。首次朗读需联网。想换个地方开始：把正文滚到那里，再点一次「朗读」即可。</p>
     </div>
 
   </div>

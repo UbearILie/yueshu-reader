@@ -333,12 +333,32 @@ private fun highlightJs(sentence: String): String {
 private fun visibleTailJs(): String = """
 (function(){
   try{
-    var hit = document.caretRangeFromPoint ? document.caretRangeFromPoint(40, 18) : null;
-    if(!hit) return JSON.stringify({ok:false,text:''});
-    var tail=document.createRange();
-    tail.selectNodeContents(document.body);
-    tail.setStart(hit.startContainer,hit.startOffset);
-    var text=tail.toString().replace(/\s+/g,' ').trim();
+    var body=document.body;
+    function norm(s){ return (s||'').replace(/\s+/g,' '); }
+    var all=document.createRange(); all.selectNodeContents(body);
+    var full=norm(all.toString()).trim();
+    if(!full) return JSON.stringify({ok:false,text:''});
+    function hitAt(y){
+      try{
+        if(document.caretRangeFromPoint) return document.caretRangeFromPoint(40,y);
+        if(document.caretPositionFromPoint){
+          var p=document.caretPositionFromPoint(40,y);
+          return p?{startContainer:p.offsetNode,startOffset:p.offset}:null;
+        }
+      }catch(e){}
+      return null;
+    }
+    var hit=null, ys=[24,48,80,120];
+    for(var k=0;k<ys.length && !hit;k++) hit=hitAt(ys[k]);
+    if(!hit||!hit.startContainer) return JSON.stringify({ok:true,text:full});
+    var pre=document.createRange();
+    pre.selectNodeContents(body);
+    try{ pre.setEnd(hit.startContainer,hit.startOffset); }
+    catch(e){ return JSON.stringify({ok:true,text:full}); }
+    var before=norm(pre.toString()).trim();
+    var cut=0, re=/[。！？!?；;]/g, m;
+    while((m=re.exec(before))) cut=m.index+1;
+    var text=full.slice(cut).trim();
     return JSON.stringify({ok:true,text:text});
   }catch(e){ return JSON.stringify({ok:false,text:''}); }
 })();
