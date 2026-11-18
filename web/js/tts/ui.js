@@ -62,6 +62,9 @@
 
   let lastFollowText = '';
   let lastUserScroll = 0;
+  // 本次朗读在规范化正文中的起点；高亮必须从这里开始找，否则重复句会命中前面的章节，
+  // 自动跟随就会把书滚回开头（看起来又变成「从第一页开始读」）
+  let sessionOffset = 0;
 
   /**
    * 当前视口顶部可见的第一个字符在规范化正文中的偏移。
@@ -139,6 +142,7 @@
     const built = buildTextMap(root);
     if (!built.norm.trim()) return [];
     const off = sentenceStart(built.norm, visibleStartOffset(root, built));
+    sessionOffset = off;                       // 高亮与自动跟随从同一处起点开始找
     let body = built.norm.slice(off).trim();
     if (!body) return [];
     // 只有从文章开头读时才带上标题；从中间开始时标题不该插队
@@ -240,11 +244,14 @@
     let needle = normalize(sentence);
     if (!needle) return;
     const built = buildTextMap(root);
-    let pos = built.norm.indexOf(needle);
+    // 从本次朗读起点开始找，避免重复句命中前面章节后把书滚回去
+    let pos = built.norm.indexOf(needle, Math.min(sessionOffset, built.norm.length));
+    if (pos < 0) pos = built.norm.indexOf(needle);
     // 超长硬切 / 对照译文差异时，退而用前 12 字定位
     if (pos < 0 && needle.length > 12) {
       needle = needle.slice(0, 12);
-      pos = built.norm.indexOf(needle);
+      pos = built.norm.indexOf(needle, Math.min(sessionOffset, built.norm.length));
+      if (pos < 0) pos = built.norm.indexOf(needle);
     }
     if (pos < 0 || !built.map.length) return;
     const a = built.map[pos];
@@ -365,7 +372,7 @@
     reader.configure(settings());
     lastFollowText = '';
     lastUserScroll = 0;
-    if (text && text.length) clearHighlight(); // 试听句没有对应正文
+    if (text && text.length) { clearHighlight(); sessionOffset = 0; } // 试听句没有对应正文
     await reader.speak(body, sourceKeyOf(body));
   }
 
