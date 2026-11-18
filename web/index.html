@@ -51,7 +51,7 @@
 
 <header data-page-node-id="PP9a2vbUPfwdpNGK6YKdEa" id="topbar">
   <div data-page-node-id="QSUqwCbLWamwCausWxLa5D" class="brand" id="btnHome" title="回到书架 (Ctrl+1)">
-    <span class="brand-mark">阅</span><span class="brand-name">阅书 Reader</span>
+    <img class="brand-mark" src="res/icon.png" alt="阅书 Reader"><span class="brand-name">阅书 Reader</span>
   </div>
   <nav data-page-node-id="cXrYewsC5vlfFfwRHoSZPh" class="topnav">
     <button data-page-node-id="2Qoh8KkWUPPwsT6fJuyXOJ" class="nav-item active" data-view="shelf" id="navShelf" title="书架 (Ctrl+1)"><svg class="ico"><use href="#i-shelf"/></svg><span class="lbl">书架</span></button>
@@ -106,8 +106,6 @@
     <button class="tb" id="btnAddBookmark" title="添加书签 (Ctrl+B)"><svg class="ico sm"><use href="#i-bookmark"/></svg><span class="lbl">书签</span></button>
     <button class="tb" id="btnAddNote" title="写笔记 (Ctrl+N)"><svg class="ico sm"><use href="#i-note"/></svg><span class="lbl">笔记</span></button>
     <button class="tb" id="btnReadAloud" title="语音朗读 (Ctrl+R)"><svg class="ico sm"><use href="#i-volume"/></svg><span class="lbl">朗读</span></button>
-    <button class="tb" id="btnReadFromSelection" title="先在正文里选中文字，再从选中处开始朗读"><svg class="ico sm"><use href="#i-select"/></svg><span class="lbl">选段朗读</span></button>
-    <button class="tb" id="btnLocateReading" title="定位到当前朗读的句子" hidden><svg class="ico sm"><use href="#i-locate"/></svg><span class="lbl">定位朗读</span></button>
     <button class="tb" id="btnPanel" title="书签与笔记栏 (Ctrl+Shift+B)"><svg class="ico sm"><use href="#i-panel"/></svg><span class="lbl">侧栏</span></button>
   </div>
   <div data-page-node-id="PYXNu82pyXd8tCEHmvvlSf" class="reader-layout">
@@ -217,7 +215,6 @@
         <span class="grow"></span>
         <span class="rss-tools" id="rssArticleTools" hidden>
           <button class="tb" id="btnRssReadAloud" title="语音朗读本篇 (Ctrl+R)"><svg class="ico sm"><use href="#i-volume"/></svg><span class="lbl">朗读</span></button>
-          <button class="tb" id="btnRssReadFromSelection" title="先在正文里选中文字，再点这里从选中处开始朗读"><svg class="ico sm"><use href="#i-select"/></svg><span class="lbl">选段朗读</span></button>
           <button class="tb" id="btnRssTranslate" title="整篇一键翻译"><svg class="ico sm"><use href="#i-translate"/></svg><span class="lbl">翻译全文</span></button>
           <div class="rss-mode-switch" id="rssModeSwitch" hidden>
             <button data-mode="original" class="active">原文</button>
@@ -415,7 +412,6 @@
     <button class="tts-btn tts-play" id="ttsPlayPause" title="播放/暂停">⏸</button>
     <button class="tts-btn" id="ttsNext" title="下一段">⏭</button>
     <button class="tts-btn" id="ttsStop" title="停止">⏹</button>
-    <button class="tts-btn" id="ttsLocate" title="定位到当前朗读的句子">◎</button>
     <span class="tts-progress" id="ttsProgress">朗读 1/1</span>
     <span class="tts-status" id="ttsStatus"></span>
   </div>

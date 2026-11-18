@@ -150,8 +150,6 @@ fun ReaderScreen(
     var showNoteEditor by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var showTts by remember { mutableStateOf(false) }
-    /** 选起点模式：点正文任意段落，从该段开始朗读 */
-    var pickStartMode by remember { mutableStateOf(false) }
 
     // 朗读设置：把音色/氛围/缓存上限同步给全局播放器
     LaunchedEffect(prefs.ttsVoiceId, prefs.ttsMood, prefs.ttsCacheLimit) {
@@ -161,18 +159,20 @@ fun ReaderScreen(
             cacheLimit = prefs.ttsCacheLimit
         )
     }
-    /** 组装当前章节可朗读的纯文本 */
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+
+    /** 从「当前页面展示的第一句话」开始，拼出可朗读正文（跨已加载章节的连续流） */
     fun currentReadText(): String {
-        val chapter = vm.currentLocator().chapterIndex
+        val start = listState.firstVisibleItemIndex.coerceAtLeast(0)
         return state.flat
-            .filter { it.chapterIndex == chapter && it.block is com.latiao.reader.model.Block.Text }
+            .drop(start)
+            .filter { it.block is com.latiao.reader.model.Block.Text }
             .joinToString("\n") { (it.block as com.latiao.reader.model.Block.Text).text }
     }
     var pdfPageCount by remember { mutableIntStateOf(0) }
     /** 阅读区可视高度（px），一次「翻页」= 滚动这么多 */
     var viewportHeight by remember { mutableFloatStateOf(0f) }
 
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val selectionColors = TextSelectionColors(
@@ -194,53 +194,23 @@ fun ReaderScreen(
         }
     }
     val ttsTargetKey = state.flat.getOrNull(ttsTargetIndex)?.key
-    /** 定位按钮：滚到当前朗读句所在块 */
-    fun locateTtsSentence() {
-        if (ttsTargetIndex < 0) {
-            scope.launch { snackbarHostState.showSnackbar("当前没有正在朗读的句子") }
-            return
+    // 朗读跟随：当前句滚出可视区时，正文自动跟过去，看到哪里就是读到哪里
+    LaunchedEffect(ttsTargetIndex, ttsState.speaking, ttsState.hidden) {
+        if (!ttsState.speaking || ttsTargetIndex < 0) return@LaunchedEffect
+        val info = listState.layoutInfo.visibleItemsInfo
+        if (info.isEmpty()) return@LaunchedEffect
+        val first = info.first().index
+        val last = info.last().index
+        if (ttsTargetIndex < first + 1 || ttsTargetIndex > last - 1) {
+            listState.animateScrollToItem((ttsTargetIndex - 1).coerceAtLeast(0))
         }
-        scope.launch { listState.animateScrollToItem(ttsTargetIndex) }
-    }
-    /** 打开/重开朗读面板：同一章已有会话则继续，不从头开始 */
-    fun openReadAloud() {
-        val chapter = vm.currentLocator().chapterIndex
-        val txt = currentReadText()
-        if (txt.isBlank()) {
-            scope.launch { snackbarHostState.showSnackbar("本章没有可朗读的正文") }
-            return
-        }
-        app.tts.configure(
-            voice = com.latiao.reader.data.tts.TtsVoices.byId(prefs.ttsVoiceId).short,
-            mood = prefs.ttsMood,
-            cacheLimit = prefs.ttsCacheLimit
-        )
-        // 指纹只绑定「书 + 章 + 章节开头」：后台补载其它章节不会改变当前章正文长度，
-        // 避免把同一章误判成新内容而从头朗读。
-        val key = "book:${book?.id ?: 0}|ch:$chapter|${txt.take(80)}"
-        if (app.tts.hasSession(key)) app.tts.resumeFrom()
-        else app.tts.speak(txt, key)
-        showTts = true
     }
 
-    /** 由用户点选正文段落决定朗读起点：从该段一直读到本章末尾 */
-    fun startReadAloudFrom(blockKey: String) {
-        val chapter = vm.currentLocator().chapterIndex
-        val textBlocks = state.flat.filter {
-            it.chapterIndex == chapter && it.block is Block.Text
-        }
-        val idx = textBlocks.indexOfFirst { it.key == blockKey }
-        if (idx < 0) {
-            scope.launch { snackbarHostState.showSnackbar("未能定位到选中的段落") }
-            return
-        }
-        // currentReadText() 用 "\n" 拼接这些块，偏移必须按同样的规则累加
-        val offset = textBlocks.take(idx)
-            .sumOf { (it.block as Block.Text).text.length + 1 }
+    /** 按下朗读按钮：总是从当前页面展示的第一句话开始 */
+    fun openReadAloud() {
         val txt = currentReadText()
-        val remaining = txt.substring(offset.coerceAtMost(txt.length)).trimStart()
-        if (remaining.isBlank()) {
-            scope.launch { snackbarHostState.showSnackbar("选中段落之后没有可朗读的内容") }
+        if (txt.isBlank()) {
+            scope.launch { snackbarHostState.showSnackbar("当前页面没有可朗读的内容") }
             return
         }
         app.tts.configure(
@@ -248,11 +218,9 @@ fun ReaderScreen(
             mood = prefs.ttsMood,
             cacheLimit = prefs.ttsCacheLimit
         )
-        val key = "book:${book?.id ?: 0}|ch:$chapter|from:$offset|${remaining.take(40)}"
-        app.tts.speak(remaining, key)
+        val key = "book:${book?.id ?: 0}|from:${listState.firstVisibleItemIndex}|${txt.take(80)}"
+        app.tts.speak(txt, key)
         showTts = true
-        pickStartMode = false
-        scope.launch { snackbarHostState.showSnackbar("已从选中段落开始朗读") }
     }
 
     LaunchedEffect(Unit) { vm.consumePendingJump() }
@@ -451,9 +419,7 @@ fun ReaderScreen(
                                 palette = palette,
                                 prefs = prefs,
                                 ttsTargetKey = ttsTargetKey,
-                                ttsSentence = ttsSentence,
-                                pickStartMode = pickStartMode,
-                                onPickStart = { key -> startReadAloudFrom(key) }
+                                ttsSentence = ttsSentence
                             )
                         }
                     }
@@ -479,15 +445,6 @@ fun ReaderScreen(
                 onOpenShelf = onOpenShelf,
                 onOpenSettings = { showSettings = true },
                 onReadAloud = { openReadAloud() },
-                onPickStart = {
-                    pickStartMode = !pickStartMode
-                    if (pickStartMode) scope.launch {
-                        snackbarHostState.showSnackbar("点选正文任意段落，从那里开始朗读")
-                    }
-                },
-                pickStartMode = pickStartMode,
-                onLocateReading = { locateTtsSentence() },
-                showLocateReading = ttsTargetIndex >= 0 && (ttsState.speaking || ttsState.hidden),
                 menuExpanded = menuExpanded,
                 onMenuToggle = { menuExpanded = it }
             )
@@ -529,7 +486,6 @@ fun ReaderScreen(
                 com.latiao.reader.ui.common.TtsBar(
                     player = app.tts,
                     onDismiss = { showTts = false },
-                    onLocate = { locateTtsSentence() },
                     voiceId = prefs.ttsVoiceId,
                     moodKey = prefs.ttsMood,
                     onVoiceChange = { id -> scope.launch { app.settings.setTtsVoice(id) } },
@@ -665,9 +621,7 @@ private fun TextReaderContent(
     palette: ReaderPalette,
     prefs: ReaderPrefs,
     ttsTargetKey: String? = null,
-    ttsSentence: String = "",
-    pickStartMode: Boolean = false,
-    onPickStart: (String) -> Unit = {}
+    ttsSentence: String = ""
 ) {
     val fontFamily = fontFamilyOf(prefs.font)
     val ttsHighlightColor = palette.highlight.copy(alpha = if (palette.isDark) 0.42f else 0.65f)
@@ -732,20 +686,10 @@ private fun TextReaderContent(
                                 isSub -> prefs.fontSize + 2
                                 else -> prefs.fontSize
                             }.sp
-                            // 选起点模式下每个正文段落都可点：点哪段就从哪段开始朗读
-                            val rowBg = when {
-                                pickStartMode -> Modifier
-                                    .background(
-                                        palette.highlight.copy(alpha = if (palette.isDark) 0.14f else 0.18f),
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .clickable { onPickStart(item.key) }
-                                ttsTargetKey == item.key -> Modifier.background(
-                                    palette.highlight.copy(alpha = if (palette.isDark) 0.16f else 0.22f),
-                                    RoundedCornerShape(4.dp)
-                                )
-                                else -> Modifier
-                            }
+                            val rowBg = if (ttsTargetKey == item.key) Modifier.background(
+                                palette.highlight.copy(alpha = if (palette.isDark) 0.16f else 0.22f),
+                                RoundedCornerShape(4.dp)
+                            ) else Modifier
                             Row(
                                 modifier = Modifier.fillMaxWidth().then(rowBg)
                             ) {
@@ -819,10 +763,6 @@ private fun ReaderTopBar(
     onOpenShelf: () -> Unit,
     onOpenSettings: () -> Unit,
     onReadAloud: () -> Unit,
-    onPickStart: () -> Unit,
-    pickStartMode: Boolean,
-    onLocateReading: () -> Unit,
-    showLocateReading: Boolean,
     menuExpanded: Boolean,
     onMenuToggle: (Boolean) -> Unit
 ) {
@@ -858,19 +798,7 @@ private fun ReaderTopBar(
                 }
             }
             IconButton(onClick = onReadAloud) {
-                Icon(Icons.Default.VolumeUp, contentDescription = "朗读本章", tint = palette.text)
-            }
-            IconButton(onClick = onPickStart) {
-                Icon(
-                    if (pickStartMode) Icons.Default.Close else Icons.Default.PlayArrow,
-                    contentDescription = if (pickStartMode) "取消选择朗读起点" else "选择朗读起点",
-                    tint = if (pickStartMode) palette.highlight else palette.text
-                )
-            }
-            if (showLocateReading) {
-                IconButton(onClick = onLocateReading) {
-                    Icon(Icons.Default.MyLocation, contentDescription = "定位到当前朗读的句子", tint = palette.text)
-                }
+                Icon(Icons.Default.VolumeUp, contentDescription = "朗读", tint = palette.text)
             }
             IconButton(onClick = onOpenBookmarks) {
                 Icon(Icons.Default.BookmarkAdd, contentDescription = "书签", tint = palette.text)

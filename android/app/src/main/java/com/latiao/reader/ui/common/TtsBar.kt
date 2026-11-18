@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -42,14 +41,13 @@ import com.latiao.reader.data.tts.TtsVoices
 
 /**
  * 悬浮朗读控制条。
- * 提供 播放/暂停/停止/上一段/下一段/定位 + 音色选择 + 氛围选择。
+ * 提供 播放/暂停/停止/上一段/下一段 + 音色选择 + 氛围选择。
  * 「收起」只隐藏面板并保留播放进度，重开时继续朗读；「停止」才真正结束。
  */
 @Composable
 fun TtsBar(
     player: TtsPlayer,
     onDismiss: () -> Unit,
-    onLocate: () -> Unit,
     voiceId: String,
     moodKey: String,
     onVoiceChange: (String) -> Unit,
@@ -75,7 +73,7 @@ fun TtsBar(
                     fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    if (state.loading) "合成中…"
+                    if (state.loading) "准备中…"
                     else if (state.error.isNotBlank()) state.error
                     else "第 ${state.index + 1} / ${state.total} 段",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
@@ -96,10 +94,6 @@ fun TtsBar(
             }
             IconButton(onClick = { player.skipNext() }, enabled = state.total > 1) {
                 Icon(Icons.Default.SkipNext, contentDescription = "下一段", modifier = Modifier.size(20.dp))
-            }
-            // 定位到当前朗读的句子
-            IconButton(onClick = onLocate) {
-                Icon(Icons.Default.MyLocation, contentDescription = "定位到朗读位置", modifier = Modifier.size(20.dp))
             }
             // 收起面板：保留进度，重开继续
             IconButton(onClick = {

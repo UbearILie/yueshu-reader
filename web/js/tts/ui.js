@@ -38,33 +38,124 @@
     return null;
   }
 
-  // 从当前视图抽取朗读文本
-  function currentText() {
-    const rssArticle = $('#rssArticle');
-    if (rssArticle && !rssArticle.hidden) {
-      const body = $('#rssArticleBody');
-      const title = $('#rssArticleTitle');
-      if (body) {
-        const clone = body.cloneNode(true);
-        clone.querySelectorAll('a, .rss-badge, button, script, style').forEach(n => n.remove());
-        let text = (clone.innerText || clone.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!text) text = (body.innerText || body.textContent || '').trim();
-        return [(title ? title.textContent + '。' : '') + text];
-      }
-    }
-    const rc = $('#readerContent');
-    if (rc && rc.offsetParent !== null) {
-      const text = rc.innerText || rc.textContent || '';
-      return [text];
-    }
-    return [];
+  /** 正文的滚动容器（书籍 / RSS 文章各一个） */
+  function scrollContainer() {
+    const rss = $('#rssArticle');
+    if (rss && !rss.hidden) return rss;
+    return $('#readerScroll') || null;
   }
 
-  /** 内容指纹：同一本书/同一篇文章才允许续播 */
+  let lastFollowText = '';
+  let lastUserScroll = 0;
+
+  /**
+   * 当前视口顶部可见的第一个字符在规范化正文中的偏移。
+   * 优先用 caretRangeFromPoint 精确到「行」，命中不到时退到 0（从章首开始）。
+   */
+  function visibleStartOffset(root, built) {
+    const box = scrollContainer();
+    if (!box || !built.map.length) return 0;
+    const r = box.getBoundingClientRect();
+    const ys = [r.top + 16, r.top + 44, r.top + 88];
+    const xs = [r.left + 24, r.left + Math.min(140, r.width / 3), r.left + r.width / 2];
+    for (const y of ys) {
+      for (const x of xs) {
+        let hit = null;
+        try {
+          if (document.caretRangeFromPoint) hit = document.caretRangeFromPoint(x, y);
+          else if (document.caretPositionFromPoint) {
+            const p = document.caretPositionFromPoint(x, y);
+            hit = p ? { startContainer: p.offsetNode, startOffset: p.offset } : null;
+          }
+        } catch (e) { hit = null; }
+        if (!hit || !hit.startContainer) continue;
+        let node = hit.startContainer, off = hit.startOffset | 0;
+        if (node.nodeType !== 3) {
+          let n = node.childNodes[off] || node.firstChild;
+          while (n && n.nodeType !== 3) n = n.firstChild;
+          if (!n) continue;
+          node = n; off = 0;
+        }
+        if (!root.contains(node)) continue;
+        for (let i = 0; i < built.map.length; i++) {
+          if (built.map[i].node === node && built.map[i].offset >= off) return i;
+        }
+        for (let i = 0; i < built.map.length; i++) {
+          if (built.map[i].node === node) return i;
+        }
+      }
+    }
+    return 0;
+  }
+
+  /** 把起点回退到当前这一句的句首，避免从半句话开始读 */
+  function sentenceStart(norm, off) {
+    if (off <= 0) return 0;
+    const min = Math.max(0, off - 80);
+    let i = off;
+    while (i > min && !/[。！？!?；;]/.test(norm[i - 1])) i--;
+    if (i === off) return off;
+    while (i < off && /\s/.test(norm[i])) i++;
+    return i;
+  }
+
+  /** 从「当前页面展示的第一句话」抽取朗读文本，与高亮共用同一套文本映射 */
+  function currentText() {
+    const root = visibleRoot();
+    if (!root) return [];
+    const built = buildTextMap(root);
+    if (!built.norm.trim()) return [];
+    const off = sentenceStart(built.norm, visibleStartOffset(root, built));
+    let body = built.norm.slice(off).trim();
+    if (!body) return [];
+    // 只有从文章开头读时才带上标题；从中间开始时标题不该插队
+    if (root.id === 'rssArticleBody' && off === 0) {
+      const title = $('#rssArticleTitle');
+      if (title && title.textContent.trim()) body = title.textContent.trim() + '。' + body;
+    }
+    return [body];
+  }
+
+  /** 内容指纹：标识本段朗读来自哪一处正文 */
   function sourceKeyOf(text) {
     const root = visibleRoot();
     const scope = root ? (root.id || 'body') : 'none';
     return scope + '|' + text.length + '|' + String(text).slice(0, 100);
+  }
+
+  /**
+   * 朗读跟随：当前句滚出舒适区时，把正文平滑带到它。
+   * 只在本句第一次出现时判断，且用户刚手动滚动的 2.5 秒内让位，避免抢滚动条。
+   */
+  function autoFollow(text) {
+    if (!text || text === lastFollowText || !currentRange) return;
+    const box = scrollContainer();
+    if (!box) return;
+    let el = currentRange.startContainer;
+    if (el && el.nodeType === 3) el = el.parentElement;
+    if (!el || !box.contains(el)) return;
+    lastFollowText = text;
+    const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+    const pad = Math.min(110, b.height * 0.18);
+    if (r.bottom > b.top + pad && r.top < b.bottom - pad) return;  // 还在屏内，不打扰
+    if (Date.now() - lastUserScroll < 2500) return;
+    const target = box.scrollTop + (r.top - b.top) - Math.min(150, b.height * 0.24);
+    try { box.scrollTo({ top: Math.max(0, target), behavior: 'smooth' }); }
+    catch (e) { box.scrollTop = Math.max(0, target); }
+  }
+
+  /** 只在用户自己操作滚动时打时间戳，程序触发的 smooth scroll 不算 */
+  function watchUserScroll() {
+    const mark = () => { lastUserScroll = Date.now(); };
+    ['#readerScroll', '#rssArticle'].forEach(sel => {
+      const box = $(sel);
+      if (!box) return;
+      ['wheel', 'touchstart', 'pointerdown'].forEach(t =>
+        box.addEventListener(t, mark, { passive: true }));
+    });
+    document.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].indexOf(e.key) >= 0) mark();
+    }, true);
   }
 
   /**
@@ -79,7 +170,7 @@
     const skip = /^(SCRIPT|STYLE|NOSCRIPT|SELECT|BUTTON|TEXTAREA)$/;
     while ((node = walker.nextNode())) {
       const p = node.parentElement;
-      if (p && skip.test(p.tagName)) continue;
+      if (p && (skip.test(p.tagName) || (p.classList && p.classList.contains('rss-badge')))) continue;
       const raw = node.nodeValue || '';
       for (let i = 0; i < raw.length; i++) {
         const ch = raw[i];
@@ -96,41 +187,6 @@
   }
 
   function normalize(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
-
-  /**
-   * 用户选区的起点在正文规范化文本中的字符偏移。
-   * 与 buildTextMap() 共用同一套「文本 -> DOM 节点」映射，
-   * 因此从该偏移截出的朗读文本，高亮与定位都能对回原文位置。
-   */
-  function selectionStartOffset() {
-    const root = visibleRoot();
-    const sel = (window.getSelection && window.getSelection()) || null;
-    if (!root || !sel || !sel.rangeCount || sel.isCollapsed) return -1;
-    const r = sel.getRangeAt(0);
-    if (!root.contains(r.startContainer)) return -1;
-    const built = buildTextMap(root);
-    let node = r.startContainer, offset = r.startOffset;
-    if (node && node.nodeType !== 3) {
-      const child = node.childNodes[offset];
-      node = child || node;
-      offset = child ? 0 : offset;
-    }
-    for (let i = 0; i < built.map.length; i++) {
-      const m = built.map[i];
-      if (m.node === node && m.offset >= offset) return i;
-    }
-    for (let i = built.map.length - 1; i >= 0; i--) {
-      if (built.map[i].node === node) return i + 1;
-    }
-    return -1;
-  }
-
-  // 点按钮时浏览器可能折叠选区，先记住最后一次有效起点
-  let lastSelectionOffset = -1;
-  function rememberSelection() {
-    const off = selectionStartOffset();
-    if (off >= 0) lastSelectionOffset = off;
-  }
 
   function clearHighlight() {
     if (window.CSS && CSS.highlights) {
@@ -177,22 +233,6 @@
       }
       if (el && el !== root) { el.classList.add('tts-current-para'); fallbackEl = el; }
     } catch (e) { /* 映射越界时不影响朗读 */ }
-  }
-
-  /** 定位按钮：把当前朗读句滚到视口中间 */
-  function locateCurrent() {
-    if (!reader || !reader.hasSession()) { toast('当前没有正在朗读的内容'); return; }
-    if (!currentRange) highlightSentence(reader.currentText());
-    if (!currentRange) { toast('未能定位到朗读位置'); return; }
-    let el = currentRange.startContainer;
-    if (el && el.nodeType === 3) el = el.parentElement;
-    if (!el) { toast('未能定位到朗读位置'); return; }
-    try {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-    } catch (e) {
-      const sc = $('#readerScroll');
-      if (sc) sc.scrollTop = Math.max(0, el.getBoundingClientRect().top - sc.clientHeight / 2);
-    }
   }
 
   // ---------------------------------------------------------------- 音色 / 设置
@@ -250,91 +290,53 @@
     const playBtn = $('#ttsPlayPause');
     const prog = $('#ttsProgress');
     const status = $('#ttsStatus');
-    const locateBtn = $('#btnLocateReading');
     if (!bar) return;
     if (st.status === 'stopped') {
       bar.hidden = true; document.body.classList.remove('has-tts');
       clearHighlight();
-      if (locateBtn) locateBtn.hidden = true;
+      lastFollowText = '';
     } else if (st.status === 'hidden') {
-      // 只收起控制条，保留播放进度与高亮，重开面板时继续朗读
+      // 只收起控制条，保留播放进度与高亮，重开时继续朗读
       bar.hidden = true; document.body.classList.remove('has-tts');
     } else {
       bar.hidden = false;
       document.body.classList.add('has-tts'); // 朗读时让 toast 上移避让控制条
-      if (locateBtn) locateBtn.hidden = false;
     }
     if (playBtn) playBtn.textContent = (st.status === 'paused' || st.status === 'hidden') ? '▶' : '⏸';
     if (prog) prog.textContent = '朗读 ' + Math.min(st.index + 1, st.total) + '/' + st.total;
     if (status) {
-      const map = { starting: '准备中…', playing: st.cached ? '缓存' : '朗读中', paused: '已暂停',
-                    hidden: '已收起', error: '出错', finished: '完成' };
+      const map = { starting: '准备中…', buffering: '准备中…', playing: '朗读中',
+                    paused: '已暂停', hidden: '已收起', error: '出错', finished: '完成' };
       status.textContent = map[st.status] || '';
       status.style.color = st.status === 'error' ? '#e05252' : '';
     }
-    // 当前句高亮：finished 时清掉，其余状态按当前句刷新
     if (st.status === 'finished' || st.status === 'stopped') clearHighlight();
-    else if (st.text) highlightSentence(st.text);
+    else if (st.text) { highlightSentence(st.text); autoFollow(st.text); }
     if (st.error) toast('朗读失败：' + st.error);
   }
 
-  /** 打开/重开朗读：同一内容且已有会话时从当前句继续，绝不从头开始 */
+  /**
+   * 按下朗读按钮：从「当前页面展示的第一句话」开始。
+   * 因为正文会自动跟着朗读走，看到哪里就是读到哪里，无需手动定位、也无需选段。
+   */
   async function startReadAloud(text) {
     if (!ready) return;
     const parts = text && text.length ? [text] : currentText();
     if (!parts.length || !parts[0] || !parts[0].trim()) { toast('当前页面没有可朗读的内容'); return; }
     const body = parts[0];
-    const key = sourceKeyOf(body);
+    if (reader) reader.stop();                 // 每次按下都是一个新的起点
     reader.configure(settings());
-    if (reader.hasSession(key)) {
-      await reader.resumeFrom();     // 续播：队列/位置/音色全部沿用
-      return;
-    }
-    if (text && text.length) clearHighlight();   // 试听句没有对应正文
-    await reader.speak(body, key);
-  }
-
-  /** 从用户选中的文字开始朗读：强制新建会话，不沿用旧的播放进度 */
-  async function startReadAloudFromSelection() {
-    if (!ready) return;
-    const root = visibleRoot();
-    if (!root) { toast('请先打开一本书或一篇文章'); return; }
-    rememberSelection();
-    const live = selectionStartOffset();
-    const off = live >= 0 ? live : lastSelectionOffset;
-    if (off < 0) { toast('请先在正文里选中要开始朗读的文字'); return; }
-    const body = buildTextMap(root).norm.slice(off).trim();
-    if (!body) { toast('选中位置之后没有可朗读的内容'); return; }
-    clearHighlight();
-    reader.configure(settings());
-    reader.stop();                 // 选段朗读是一次新的起点
-    await reader.speak(body, 'fromsel|' + sourceKeyOf(body));
-    toast('已从选中位置开始朗读');
-    lastSelectionOffset = -1;
-    try { window.getSelection().removeAllRanges(); } catch (e) { /* ignore */ }
+    if (text && text.length) clearHighlight(); // 试听句没有对应正文
+    if (text && text.length) lastFollowText = '';
+    await reader.speak(body, sourceKeyOf(body));
   }
 
   function bindUI() {
-    // 朗读入口（书籍阅读页 / RSS 文章页）
+    // 朗读入口：书籍阅读页 / RSS 文章页，每个页面只保留一个按钮
     const btnRead = $('#btnReadAloud');
     if (btnRead) btnRead.onclick = () => startReadAloud();
     const btnRssRead = $('#btnRssReadAloud');
     if (btnRssRead) btnRssRead.onclick = () => startReadAloud();
-
-    // 由用户选中朗读起点：先在正文里选文字，再点按钮
-    ['#btnReadFromSelection', '#btnRssReadFromSelection'].forEach(sel => {
-      const b = $(sel);
-      if (!b) return;
-      // 阻止 mousedown 默认行为，避免点击瞬间浏览器把正文选区折叠掉
-      b.addEventListener('mousedown', (e) => { e.preventDefault(); rememberSelection(); });
-      b.onclick = () => startReadAloudFromSelection();
-    });
-
-    // 朗读按钮旁的定位按钮（跳回当前朗读句）
-    const locateTop = $('#btnLocateReading');
-    if (locateTop) locateTop.onclick = () => locateCurrent();
-    const locateBar = $('#ttsLocate');
-    if (locateBar) locateBar.onclick = () => locateCurrent();
 
     // 悬浮控制条
     const playPause = $('#ttsPlayPause');
@@ -433,7 +435,7 @@
     syncFromSettings();
     bindUI();
     refreshCacheStats();
-    if (document.addEventListener) document.addEventListener('selectionchange', rememberSelection);
+    watchUserScroll();
     const dlg = $('#dlgSettings');
     if (dlg && window.MutationObserver) {
       new MutationObserver((muts) => {
@@ -442,7 +444,7 @@
     }
     ready = true;
     window.__tts = {
-      reader, startReadAloud, locateCurrent,
+      reader, startReadAloud,
       get voices() { return voicesData; },
       selectVoice: (id) => { const v = $('#ttsQuickVoice') || $('#setTtsVoice'); if (v) { v.value = id; v.onchange && v.onchange({ target: { value: id } }); } },
       selectMood: (id) => { const m = $('#ttsQuickMood') || $('#setTtsMood'); if (m) { m.value = id; m.onchange && m.onchange({ target: { value: id } }); } }
@@ -454,5 +456,5 @@
     clearHighlight();
   }
 
-  window.TTSUI = { init, startReadAloud, startReadAloudFromSelection, syncFromSettings, stopReadAloud, locateCurrent };
+  window.TTSUI = { init, startReadAloud, syncFromSettings, stopReadAloud };
 })();

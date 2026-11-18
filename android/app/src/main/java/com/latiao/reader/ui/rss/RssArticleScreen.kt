@@ -76,70 +76,39 @@ fun RssArticleScreen(
             prefs.ttsMood, prefs.ttsCacheLimit
         )
     }
-    /** 打开/重开朗读：同一篇文章已有会话则继续，不从头开始 */
+    /** 按下朗读按钮：从当前页面展示的第一句话开始，正文自动跟着朗读走 */
     fun openReadAloud() {
         val a = article
-        val text = if (a != null) {
+        val fallback = if (a != null) {
             when (vm.currentMode(a)) {
                 TranslateMode.TRANSLATED -> a.translatedText
                 TranslateMode.DUAL -> a.contentText + "\n" + a.translatedText
                 else -> a.contentText
             }
         } else ""
-        if (text.isBlank()) {
-            scope.launch { snackbar.showSnackbar("这篇文章没有可朗读的正文") }
-            return
-        }
         app.tts.configure(
             com.latiao.reader.data.tts.TtsVoices.byId(prefs.ttsVoiceId).short,
             prefs.ttsMood, prefs.ttsCacheLimit
         )
-        val key = "rss:${a?.id ?: ""}|${a?.let { vm.currentMode(it).name } ?: "ORIGINAL"}|${text.length}|${text.take(80)}"
-        if (app.tts.hasSession(key)) app.tts.resumeFrom()
-        else app.tts.speak(text, key)
-        showTts = true
-    }
-    /** 由用户在文章正文里选中文字决定朗读起点：从选区一直读到底 */
-    fun startReadAloudFromSelection() {
-        val wv = webViewRef
-        if (wv == null) {
-            scope.launch { snackbar.showSnackbar("文章尚未加载完成") }
-            return
-        }
-        wv.evaluateJavascript(selectionTailJs()) { result ->
-            val obj = runCatching {
-                val inner = org.json.JSONTokener(result).nextValue() as? String
-                inner?.let { org.json.JSONObject(it) }
-            }.getOrNull()
-            if (obj?.optBoolean("ok") != true) {
-                scope.launch { snackbar.showSnackbar("请先在正文里长按选中要开始朗读的文字") }
-                return@evaluateJavascript
+        fun speakText(text: String) {
+            if (text.isBlank()) {
+                scope.launch { snackbar.showSnackbar("这篇文章没有可朗读的正文") }
+                return
             }
-            val tail = obj.optString("text").orEmpty()
-            if (tail.isBlank()) {
-                scope.launch { snackbar.showSnackbar("选中位置之后没有可朗读的内容") }
-                return@evaluateJavascript
-            }
-            app.tts.configure(
-                com.latiao.reader.data.tts.TtsVoices.byId(prefs.ttsVoiceId).short,
-                prefs.ttsMood, prefs.ttsCacheLimit
-            )
-            val key = "rss:${article?.id ?: ""}|from:${tail.length}|${tail.take(60)}"
-            app.tts.speak(tail, key)
+            val key = "rss:${a?.id ?: ""}|from:${text.length}|${text.take(80)}"
+            app.tts.speak(text, key)
             showTts = true
-            scope.launch { snackbar.showSnackbar("已从选中文字开始朗读") }
         }
-    }
-    /** 定位：WebView 里当前朗读句已高亮，滚到它 */
-    fun locateTts() {
-        if (ttsState.currentText.isBlank()) {
-            scope.launch { snackbar.showSnackbar("当前没有正在朗读的句子") }
-            return
+        val wv = webViewRef
+        if (wv == null || fallback.isBlank()) { speakText(fallback); return }
+        // WebView 里所见即所读：取视口顶部那一行到文末的纯文本
+        wv.evaluateJavascript(visibleTailJs()) { result ->
+            val tail = runCatching {
+                val inner = org.json.JSONTokener(result).nextValue() as? String
+                inner?.let { org.json.JSONObject(it).optString("text") }.orEmpty()
+            }.getOrNull().orEmpty()
+            speakText(if (tail.isNotBlank()) tail else fallback)
         }
-        webViewRef?.evaluateJavascript(
-            "(function(){var n=window.__ttsNode;if(n){n.scrollIntoView({behavior:'smooth',block:'center'})}})();",
-            null
-        )
     }
 
     LaunchedEffect(error) {
@@ -186,14 +155,6 @@ fun RssArticleScreen(
                     }
                     IconButton(onClick = { openReadAloud() }) {
                         Icon(Icons.Default.VolumeUp, contentDescription = "朗读文章")
-                    }
-                    IconButton(onClick = { startReadAloudFromSelection() }) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "从选中文字开始朗读")
-                    }
-                    if (ttsState.speaking || ttsState.hidden) {
-                        IconButton(onClick = { locateTts() }) {
-                            Icon(Icons.Default.MyLocation, contentDescription = "定位到当前朗读的句子")
-                        }
                     }
                 }
             )
@@ -281,7 +242,6 @@ fun RssArticleScreen(
                 com.latiao.reader.ui.common.TtsBar(
                     player = app.tts,
                     onDismiss = { showTts = false },
-                    onLocate = { locateTts() },
                     voiceId = prefs.ttsVoiceId,
                     moodKey = prefs.ttsMood,
                     onVoiceChange = { id -> scope.launch { app.settings.setTtsVoice(id) } },
@@ -354,6 +314,10 @@ private fun highlightJs(sentence: String): String {
     p.style.background='rgba(255,196,84,0.28)';
     p.style.borderRadius='6px';
     window.__ttsNode=p;
+    var box=p.getBoundingClientRect();
+    if(box.top < 24 || box.bottom > window.innerHeight - 24){
+      p.scrollIntoView({behavior:'smooth',block:'center'});
+    }
     window.__ttsClear=function(){
       if(window.__ttsNode){
         window.__ttsNode.style.background=window.__ttsNode.getAttribute('data-tts-old')||'';
@@ -365,26 +329,20 @@ private fun highlightJs(sentence: String): String {
 """.trimIndent()
 }
 
-/**
- * 读取 WebView 里「用户选中位置 → 文末」的纯文本。
- * 用 Range 直接从选区起点取到 body 末尾，避免 HTML 结构与纯文本转换产生偏移。
- */
-private fun selectionTailJs(): String = """
+/** 读取 WebView 里「当前可见的第一行 → 文末」的纯文本 */
+private fun visibleTailJs(): String = """
 (function(){
   try{
-    var sel=window.getSelection();
-    if(!sel||sel.rangeCount===0||sel.isCollapsed) return JSON.stringify({ok:false});
-    var r=sel.getRangeAt(0);
+    var hit = document.caretRangeFromPoint ? document.caretRangeFromPoint(40, 18) : null;
+    if(!hit) return JSON.stringify({ok:false,text:''});
     var tail=document.createRange();
     tail.selectNodeContents(document.body);
-    tail.setStart(r.startContainer,r.startOffset);
+    tail.setStart(hit.startContainer,hit.startOffset);
     var text=tail.toString().replace(/\s+/g,' ').trim();
-    if(!text) return JSON.stringify({ok:false});
     return JSON.stringify({ok:true,text:text});
-  }catch(e){ return JSON.stringify({ok:false}); }
+  }catch(e){ return JSON.stringify({ok:false,text:''}); }
 })();
 """.trimIndent()
-
 private fun hex(argb: Int) = String.format("#%06X", 0xFFFFFF and argb)
 
 private fun textToHtml(text: String): String =

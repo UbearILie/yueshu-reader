@@ -80,8 +80,6 @@
     { g: '阅读动作', id: 'btnAddBookmark', label: '添加书签', keys: 'Ctrl+B', ico: 'i-bookmark' },
     { g: '阅读动作', id: 'btnAddNote', label: '写笔记', keys: 'Ctrl+N', ico: 'i-note' },
     { g: '阅读动作', id: 'btnReadAloud', label: '语音朗读', keys: 'Ctrl+R', ico: 'i-volume' },
-    { g: '阅读动作', id: 'btnReadFromSelection', label: '从选中文字开始朗读', keys: '', ico: 'i-select' },
-    { g: '阅读动作', id: 'btnLocateReading', label: '定位到当前朗读的句子', keys: '', ico: 'i-locate' },
     { g: '阅读动作', id: 'btnPanel', label: '书签与笔记侧栏', keys: 'Ctrl+Shift+B', ico: 'i-panel' },
     { g: '阅读动作', id: 'btnThemeQuick', label: '切换深色 / 浅色', keys: 'Ctrl+D', ico: 'i-moon' },
     { g: '阅读动作', id: 'btnGoto', label: '跳转到指定位置', keys: 'Ctrl+L', ico: 'i-jump' },
