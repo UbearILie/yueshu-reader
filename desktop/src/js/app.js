@@ -1074,7 +1074,7 @@
     'next-chapter': () => stepChapter(1),
     'goto': () => { if (!cur) return toast('先打开一本书'); openDlg('dlgGoto'); },
     'help': () => { buildHelp(); openDlg('dlgHelp'); },
-    'about': () => toast('阅书 Reader 桌面版 v1.9.2 · EPUB / PDF / TXT / MD', 3500)
+    'about': () => toast('阅书 Reader 桌面版 v1.9.3 · EPUB / PDF / TXT / MD', 3500)
   };
 
   function changeFont(d) {

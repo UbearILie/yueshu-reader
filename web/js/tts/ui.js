@@ -50,11 +50,12 @@
     return null;
   }
 
-  /** 正文的滚动容器（书籍 / RSS 文章各一个），同样只认真正可见的 */
+  /** 正文的滚动容器（书籍 / RSS 文章各一个），与 visibleRoot 一样只认激活视图 */
   function scrollContainer() {
-    const rss = $('#rssArticle');
+    const scope = document.querySelector('.view.active') || document;
+    const rss = scope.querySelector('#rssArticle');
     if (rss && isRendered(rss)) return rss;
-    const rs = $('#readerScroll');
+    const rs = scope.querySelector('#readerScroll');
     if (rs && isRendered(rs)) return rs;
     return null;
   }
@@ -64,51 +65,69 @@
 
   /**
    * 当前视口顶部可见的第一个字符在规范化正文中的偏移。
-   * 优先用 caretRangeFromPoint 精确到「行」，命中不到时退到 0（从章首开始）。
+   *
+   * 这里不能用 caretRangeFromPoint：阅读页顶部覆盖着 92px 的透明悬停热区，
+   * 坐标命中会落到热区/顶层容器而不是正文，起点就会静默回退成 0（从全书开头读）。
+   * 改用 Range 的行盒几何逐节点定位，不受浮层、z-index、pointer-events 影响。
    */
   function visibleStartOffset(root, built) {
     const box = scrollContainer();
     if (!box || !built.map.length) return 0;
-    const r = box.getBoundingClientRect();
-    const ys = [r.top + 16, r.top + 44, r.top + 88];
-    const xs = [r.left + 24, r.left + Math.min(140, r.width / 3), r.left + r.width / 2];
-    for (const y of ys) {
-      for (const x of xs) {
-        let hit = null;
-        try {
-          if (document.caretRangeFromPoint) hit = document.caretRangeFromPoint(x, y);
-          else if (document.caretPositionFromPoint) {
-            const p = document.caretPositionFromPoint(x, y);
-            hit = p ? { startContainer: p.offsetNode, startOffset: p.offset } : null;
-          }
-        } catch (e) { hit = null; }
-        if (!hit || !hit.startContainer) continue;
-        let node = hit.startContainer, off = hit.startOffset | 0;
-        if (node.nodeType !== 3) {
-          let n = node.childNodes[off] || node.firstChild;
-          while (n && n.nodeType !== 3) n = n.firstChild;
-          if (!n) continue;
-          node = n; off = 0;
-        }
-        if (!root.contains(node)) continue;
-        for (let i = 0; i < built.map.length; i++) {
-          if (built.map[i].node === node && built.map[i].offset >= off) return i;
-        }
-        for (let i = 0; i < built.map.length; i++) {
-          if (built.map[i].node === node) return i;
-        }
+    const vr = box.getBoundingClientRect();
+    const cutY = vr.top + Math.min(16, Math.max(6, vr.height * 0.02));
+    const rng = document.createRange();
+
+    // map 按文档顺序，按文本节点分组；整节点都在视口上方的直接跳过
+    const groups = [];
+    let last = null;
+    for (let i = 0; i < built.map.length; i++) {
+      const n = built.map[i].node;
+      if (n === last) continue;
+      groups.push({ node: n, first: i });
+      last = n;
+      if (groups.length > 12000) break;
+    }
+
+    for (const g of groups) {
+      const n = g.node;
+      const len = n.nodeValue ? n.nodeValue.length : 0;
+      if (!len) continue;
+      try { rng.setStart(n, 0); rng.setEnd(n, len); } catch (e) { continue; }
+      const lines = rng.getClientRects();
+      if (!lines.length) continue;                       // 隐藏 / 折叠节点
+      let maxBottom = -Infinity;
+      for (let k = 0; k < lines.length; k++) {
+        if (lines[k].bottom > maxBottom) maxBottom = lines[k].bottom;
       }
+      if (maxBottom <= cutY) continue;                  // 整个节点都在视口上方
+      if (lines[0].top >= vr.bottom) return g.first;    // 异常：首个可见节点已在视口下方
+
+      // 在该节点内逐字符找第一个真正落在可见区的字符（只对一个节点做，开销很小）
+      let hitChar = len;
+      for (let j = 0; j < len; j++) {
+        try { rng.setStart(n, j); rng.setEnd(n, j + 1); } catch (e) { break; }
+        const cr = rng.getBoundingClientRect();
+        if (!cr || (cr.width === 0 && cr.height === 0)) continue;
+        if (cr.bottom > cutY && cr.top < vr.bottom) { hitChar = j; break; }
+      }
+      for (let i = g.first; i < built.map.length; i++) {
+        if (built.map[i].node === n && built.map[i].offset >= hitChar) return i;
+      }
+      return g.first;
     }
     return 0;
   }
 
-  /** 把起点回退到当前这一句的句首，避免从半句话开始读 */
+  /**
+   * 把起点回退到当前这一句的句首，避免从半句话开始读。
+   * 回退上限 48 字：长段落里不一路退到屏幕外，甚至退回章首。
+   */
   function sentenceStart(norm, off) {
     if (off <= 0) return 0;
-    const min = Math.max(0, off - 80);
+    const min = Math.max(0, off - 48);
     let i = off;
     while (i > min && !/[。！？!?；;]/.test(norm[i - 1])) i--;
-    if (i === off) return off;
+    if (i === off || i <= min) return off;
     while (i < off && /\s/.test(norm[i])) i++;
     return i;
   }
