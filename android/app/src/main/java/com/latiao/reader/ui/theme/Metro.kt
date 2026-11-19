@@ -256,7 +256,7 @@ fun MetroSquareButton(
                     else -> c.surfaceAlt
                 }
             )
-            .clickable(enabled = enabled, onClick = onClick),
+            .bouncyClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -280,7 +280,7 @@ fun MetroChip(
     Box(
         modifier = modifier
             .background(if (selected) c.accent else c.surfaceAlt)
-            .clickable(onClick = onClick)
+            .bouncyClickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -322,7 +322,7 @@ fun MetroBottomBar(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable { onSelect(tab.key) }
+                        .bouncyClickable { onSelect(tab.key) }
                 ) {
                     if (active) {
                         Box(

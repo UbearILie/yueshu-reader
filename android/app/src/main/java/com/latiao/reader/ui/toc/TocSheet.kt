@@ -1,4 +1,6 @@
 package com.latiao.reader.ui.toc
+import com.latiao.reader.ui.theme.bouncyClickable
+import com.latiao.reader.ui.theme.PressButton
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -118,7 +120,7 @@ private fun TocRow(
             .padding(vertical = 2.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(bg)
-            .clickable(onClick = onClick)
+            .bouncyClickable(onClick = onClick)
             .padding(horizontal = (8 + level * 16).dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -145,7 +147,7 @@ private fun PdfJumpRow(pageCount: Int, currentPage: Int, onJumpPage: (Int) -> Un
             singleLine = true
         )
         Spacer(Modifier.width(12.dp))
-        Button(
+        PressButton(
             onClick = {
                 val page = (text.toIntOrNull() ?: 1) - 1
                 onJumpPage(page.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))

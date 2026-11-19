@@ -2,6 +2,8 @@ package com.latiao.reader.ui.reader
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -87,11 +90,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.latiao.reader.ui.theme.bouncyClickable
 import com.latiao.reader.ui.theme.label
 import com.latiao.reader.ui.theme.paletteOf
 import com.latiao.reader.util.ReaderBg
 import com.latiao.reader.util.ReaderPrefs
 import com.latiao.reader.util.ReaderSettings
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
@@ -188,6 +193,28 @@ fun FloatingBallMenu(
         var expanded by remember { mutableStateOf(false) }
         // 供「拖动处理器」与「官方 clickable」共享：true 表示本次触摸是拖动，不要当成点击
         var dragging by remember { mutableStateOf(false) }
+        // 手指是否正按在球上：按下 / 拖动时把球临时加深、轻微缩小，给一个操作反馈
+        var touching by remember { mutableStateOf(false) }
+
+        // 静止时只留 10% 的淡淡轮廓，不遮挡正文。用阅读正文色而不是固定强调色，
+        // 这样纯白 / 米黄 / 护眼绿 / 夜间黑六种背景下都能看见一点点。
+        val ink = paletteOf(prefs.readerBg).text
+        val ballActive = touching || dragging
+        val ballAlpha by animateFloatAsState(
+            targetValue = if (ballActive) 0.30f else 0.10f,
+            animationSpec = tween(150),
+            label = "ballAlpha"
+        )
+        val ballIconAlpha by animateFloatAsState(
+            targetValue = if (ballActive) 0.55f else 0.20f,
+            animationSpec = tween(150),
+            label = "ballIconAlpha"
+        )
+        val ballScale by animateFloatAsState(
+            targetValue = if (ballActive) 0.90f else 1f,
+            animationSpec = spring<Float>(dampingRatio = 0.42f, stiffness = 900f),
+            label = "ballScale"
+        )
 
         val animX = remember { Animatable(prefs.ballX.coerceIn(0f, 1f) * (maxX - minX) + minX) }
         val animY = remember { Animatable(prefs.ballY.coerceIn(0f, 1f) * (maxY - minY) + minY) }
@@ -300,47 +327,62 @@ fun FloatingBallMenu(
                 .pointerInput(minX, maxX, minY, maxY, ballPx, maxW, maxH) {
                     awaitEachGesture {
                         // requireUnconsumed=false：即使 clickable 已经消费过这次按下，也要拿到它
-                        // 注意：这里不 consume down，否则 clickable 收不到 down，点击会失效
                         val down = awaitFirstDown(requireUnconsumed = false)
                         dragging = false
+                        touching = true
 
-                        var last = down.position
+                        // change.position 是「相对悬浮球节点」的局部坐标，而节点本身被
+                        // Modifier.offset 带着走：球移动 D，同一手指的局部坐标就反向偏移 D。
+                        // 旧实现逐帧累加 pos - last，D 会以负反馈混进下一帧的 dx，于是球
+                        // 在手指附近来回振荡（用户看到的「疯狂抖动」）。
+                        // 正解是算手指相对按下点的绝对位移：
+                        //   fingerDx = (pos.x - downX) + 球自按下以来已移动的位移 D
+                        // D 直接取 animX.value - startX：它正是 Modifier.offset 此刻用的值，
+                        // 与 pos 所处的坐标系严格同源，不受写入延迟影响。
+                        val startX = animX.value
+                        val startY = animY.value
+                        val downX = down.position.x
+                        val downY = down.position.y
+                        var lastFingerX = 0f
+                        var lastFingerY = 0f
                         var total = 0f
                         var moved = false
+                        var syncJob: Job? = null
 
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val pos = change.position
-                            val dx = pos.x - last.x
-                            val dy = pos.y - last.y
-                            last = pos
-                            total += kotlin.math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
 
-                            when {
-                                !moved && total >= tapSlopPx -> {
-                                    moved = true
-                                    dragging = true
-                                    // 把「判定为拖动之前」的那段位移一次性补上，避免球突然跳一下
-                                    val jx = pos.x - down.position.x
-                                    val jy = pos.y - down.position.y
-                                    change.consume()
-                                    scope.launch {
-                                        animX.snapTo((animX.value + jx).coerceIn(minX, maxX))
-                                        animY.snapTo((animY.value + jy).coerceIn(minY, maxY))
-                                    }
-                                }
-                                moved -> {
-                                    change.consume()
-                                    scope.launch {
-                                        animX.snapTo((animX.value + dx).coerceIn(minX, maxX))
-                                        animY.snapTo((animY.value + dy).coerceIn(minY, maxY))
-                                    }
+                            val fingerDx = (change.position.x - downX) + (animX.value - startX)
+                            val fingerDy = (change.position.y - downY) + (animY.value - startY)
+                            val stepX = fingerDx - lastFingerX
+                            val stepY = fingerDy - lastFingerY
+                            lastFingerX = fingerDx
+                            lastFingerY = fingerDy
+                            total += kotlin.math.sqrt((stepX * stepX + stepY * stepY).toDouble()).toFloat()
+
+                            if (!moved && total >= tapSlopPx) {
+                                moved = true
+                                dragging = true
+                            }
+                            if (moved) {
+                                change.consume()
+                                val tx = (startX + fingerDx).coerceIn(minX, maxX)
+                                val ty = (startY + fingerDy).coerceIn(minY, maxY)
+                                // AwaitPointerEventScope 是受限挂起作用域，不能直接调
+                                // Animatable.snapTo，必须交给外部协程；只保留最后一个写入
+                                // 任务，避免密集 move 事件积压成一串过期位置。
+                                syncJob?.cancel()
+                                syncJob = scope.launch {
+                                    animX.snapTo(tx)
+                                    animY.snapTo(ty)
                                 }
                             }
 
                             if (!change.pressed) break
                         }
+
+                        touching = false
 
                         // 拖动结束 → 吸附到最近的一条边（点击不在这里处理）
                         if (moved) {
@@ -383,15 +425,19 @@ fun FloatingBallMenu(
             Box(
                 modifier = Modifier
                     .size(BALL_SIZE)
+                    .graphicsLayer {
+                        scaleX = ballScale
+                        scaleY = ballScale
+                    }
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f))
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), CircleShape),
+                    .background(ink.copy(alpha = ballAlpha))
+                    .border(1.dp, ink.copy(alpha = ballAlpha), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Menu,
                     contentDescription = "打开菜单",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    tint = ink.copy(alpha = ballIconAlpha)
                 )
             }
         }
@@ -530,7 +576,7 @@ private fun BallPanel(
                                 if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
                                 else Modifier.border(1.dp, Color.LightGray, CircleShape)
                             )
-                            .clickable { scope.launch { settings.setReaderBg(bg) } },
+                            .bouncyClickable { scope.launch { settings.setReaderBg(bg) } },
                         contentAlignment = Alignment.Center
                     ) {
                         Text("A", color = palette.text, fontSize = 12.sp)
@@ -583,7 +629,7 @@ private fun BallPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onResetBall)
+                    .bouncyClickable(onClick = onResetBall)
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -616,7 +662,7 @@ private fun BallTextButton(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .bouncyClickable(onClick = onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -642,7 +688,7 @@ private fun BallIconButton(icon: ImageVector, label: String, onClick: () -> Unit
         modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .bouncyClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -661,7 +707,7 @@ private fun BallStepButton(text: String, onClick: () -> Unit) {
             .size(34.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick),
+            .bouncyClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge)

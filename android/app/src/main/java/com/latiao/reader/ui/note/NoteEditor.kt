@@ -1,4 +1,5 @@
 package com.latiao.reader.ui.note
+import com.latiao.reader.ui.theme.PressTextButton
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -57,11 +58,11 @@ fun NoteEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            PressTextButton(
                 onClick = { onSave(quoteText, content) },
                 enabled = content.isNotBlank() || quoteText.isNotBlank()
             ) { Text("保存") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+        dismissButton = { PressTextButton(onClick = onDismiss) { Text("取消") } }
     )
 }

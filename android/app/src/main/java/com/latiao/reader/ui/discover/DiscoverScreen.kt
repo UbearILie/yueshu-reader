@@ -1,4 +1,9 @@
 package com.latiao.reader.ui.discover
+import com.latiao.reader.ui.theme.PressIconButton
+import com.latiao.reader.ui.theme.PressButton
+import com.latiao.reader.ui.theme.PressTextButton
+import com.latiao.reader.ui.theme.PressOutlinedButton
+import com.latiao.reader.ui.theme.PressFilterChip
 
 import android.Manifest
 import android.graphics.BitmapFactory
@@ -152,13 +157,13 @@ fun DiscoverScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 sources.forEach { s ->
-                    FilterChip(
+                    PressFilterChip(
                         selected = s.id == current?.id,
                         onClick = { if (s.id != current?.id) vm.selectSource(s) },
                         label = { Text(s.name) }
                     )
                 }
-                FilterChip(
+                PressFilterChip(
                     selected = false,
                     onClick = vm::openSourceManager,
                     label = { Text("＋ 书库") },
@@ -183,7 +188,7 @@ fun DiscoverScreen(
                     onSearch = { vm.search() }
                 ),
                 trailingIcon = {
-                    IconButton(onClick = { vm.search() }) {
+                    PressIconButton(onClick = { vm.search() }) {
                         Icon(Icons.Default.Search, contentDescription = "搜索")
                     }
                 }
@@ -221,7 +226,7 @@ fun DiscoverScreen(
                 }
                 if (state.nextUrl != null) {
                     item {
-                        OutlinedButton(
+                        PressOutlinedButton(
                             onClick = vm::loadMore,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -334,7 +339,7 @@ private fun ResultRow(
         Spacer(Modifier.width(8.dp))
         when {
             task?.status == DownloadStatus.DONE && task.bookId != null -> {
-                Button(onClick = { onOpenBook(task.bookId!!) }) { Text("打开") }
+                PressButton(onClick = { onOpenBook(task.bookId!!) }) { Text("打开") }
             }
             task?.status == DownloadStatus.DOWNLOADING ||
                 task?.status == DownloadStatus.QUEUED ||
@@ -344,12 +349,12 @@ private fun ResultRow(
                 }
             }
             else -> {
-                IconButton(onClick = onDownload) {
+                PressIconButton(onClick = onDownload) {
                     Icon(Icons.Default.Download, contentDescription = "下载")
                 }
             }
         }
-        IconButton(onClick = onOpen) {
+        PressIconButton(onClick = onOpen) {
             Icon(Icons.Default.Search, contentDescription = "详情")
         }
     }
@@ -415,14 +420,14 @@ private fun DetailSheet(
             )
             if (entry.detailUrl != null) {
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = onBrowse, modifier = Modifier.fillMaxWidth()) { Text("打开这个分类") }
+                PressButton(onClick = onBrowse, modifier = Modifier.fillMaxWidth()) { Text("打开这个分类") }
             }
         } else {
             Text("选择格式下载", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))
             entry.downloads.forEach { link ->
                 val type = link.bookType
-                OutlinedButton(
+                PressOutlinedButton(
                     onClick = { onDownload(link.href) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -441,7 +446,7 @@ private fun DetailSheet(
             }
         }
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("关闭") }
+        PressTextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("关闭") }
     }
 }
 
@@ -485,7 +490,7 @@ private fun SourceManager(
                     )
                 }
                 if (!s.builtIn) {
-                    IconButton(onClick = { onDelete(s.id) }) {
+                    PressIconButton(onClick = { onDelete(s.id) }) {
                         Icon(Icons.Default.Delete, contentDescription = "删除")
                     }
                 }
@@ -530,7 +535,7 @@ private fun SourceManager(
             )
         }
         Spacer(Modifier.height(10.dp))
-        Button(
+        PressButton(
             onClick = {
                 onAdd(name, url, user, pass) { ok, msg ->
                     tip = msg

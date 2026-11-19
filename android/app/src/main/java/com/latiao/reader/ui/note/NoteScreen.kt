@@ -1,4 +1,6 @@
 package com.latiao.reader.ui.note
+import com.latiao.reader.ui.theme.PressIconButton
+import com.latiao.reader.ui.theme.PressCard
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,7 +52,7 @@ fun NoteScreen(vm: ReaderViewModel, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("笔记（${items.size}）") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    PressIconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "返回")
                     }
                 }
@@ -109,7 +111,7 @@ private fun NoteRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    PressCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.Top
@@ -146,10 +148,10 @@ private fun NoteRow(
             }
             Spacer(Modifier.width(4.dp))
             Column {
-                IconButton(onClick = onEdit) {
+                PressIconButton(onClick = onEdit) {
                     Icon(Icons.Default.Edit, contentDescription = "编辑")
                 }
-                IconButton(onClick = onDelete) {
+                PressIconButton(onClick = onDelete) {
                     Icon(Icons.Default.Delete, contentDescription = "删除")
                 }
             }

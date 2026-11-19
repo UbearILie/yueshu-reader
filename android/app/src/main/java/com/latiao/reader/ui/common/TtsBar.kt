@@ -1,4 +1,7 @@
 package com.latiao.reader.ui.common
+import com.latiao.reader.ui.theme.PressIconButton
+import com.latiao.reader.ui.theme.PressTextButton
+import com.latiao.reader.ui.theme.PressFilterChip
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -84,10 +87,10 @@ fun TtsBar(
                 )
             }
 
-            IconButton(onClick = { player.skipPrev() }, enabled = state.total > 1) {
+            PressIconButton(onClick = { player.skipPrev() }, enabled = state.total > 1) {
                 Icon(Icons.Default.SkipPrevious, contentDescription = "上一段", modifier = Modifier.size(20.dp))
             }
-            IconButton(onClick = {
+            PressIconButton(onClick = {
                 if (state.paused) player.resume() else player.pause()
             }) {
                 Icon(
@@ -96,18 +99,18 @@ fun TtsBar(
                     modifier = Modifier.size(26.dp)
                 )
             }
-            IconButton(onClick = { player.skipNext() }, enabled = state.total > 1) {
+            PressIconButton(onClick = { player.skipNext() }, enabled = state.total > 1) {
                 Icon(Icons.Default.SkipNext, contentDescription = "下一段", modifier = Modifier.size(20.dp))
             }
             // 收起面板：保留进度，重开继续
-            IconButton(onClick = {
+            PressIconButton(onClick = {
                 player.hide()
                 onDismiss()
             }) {
                 Icon(Icons.Default.Close, contentDescription = "收起面板（继续朗读）", modifier = Modifier.size(20.dp))
             }
             // 真正停止
-            IconButton(onClick = {
+            PressIconButton(onClick = {
                 player.stop()
                 onDismiss()
             }) {
@@ -120,7 +123,7 @@ fun TtsBar(
             Text("音色与氛围", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
             Box(modifier = Modifier.weight(1f)) {}
-            androidx.compose.material3.TextButton(onClick = { showPicker = !showPicker }) {
+            PressTextButton(onClick = { showPicker = !showPicker }) {
                 Text(if (showPicker) "收起" else "切换", fontSize = 12.sp)
             }
         }
@@ -137,7 +140,7 @@ fun TtsBar(
             LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TtsVoices.MOODS.values.forEach { m ->
                     item(key = m.key) {
-                        androidx.compose.material3.FilterChip(
+                        PressFilterChip(
                             selected = moodKey == m.key,
                             onClick = { onMoodChange(m.key) },
                             label = { Text(m.label, fontSize = 11.sp) }
@@ -158,7 +161,7 @@ private fun VoiceChips(
     LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         voices.forEach { v ->
             item(key = v.id) {
-                androidx.compose.material3.FilterChip(
+                PressFilterChip(
                     selected = voiceId == v.id,
                     onClick = { onVoiceChange(v.id) },
                     label = { Text(v.name, fontSize = 11.sp) }

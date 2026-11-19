@@ -1,4 +1,6 @@
 package com.latiao.reader.ui.bookmark
+import com.latiao.reader.ui.theme.PressIconButton
+import com.latiao.reader.ui.theme.PressCard
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +49,7 @@ fun BookmarkScreen(vm: ReaderViewModel, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("书签（${items.size}）") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    PressIconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "返回")
                     }
                 }
@@ -92,7 +94,7 @@ private fun BookmarkRow(
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    PressCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -118,7 +120,7 @@ private fun BookmarkRow(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            IconButton(onClick = onDelete) {
+            PressIconButton(onClick = onDelete) {
                 Icon(Icons.Default.Delete, contentDescription = "删除")
             }
         }

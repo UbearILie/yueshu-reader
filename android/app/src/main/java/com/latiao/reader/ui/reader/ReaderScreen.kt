@@ -1,4 +1,5 @@
 package com.latiao.reader.ui.reader
+import com.latiao.reader.ui.theme.PressIconButton
 
 import android.app.Activity
 import android.content.Context
@@ -799,7 +800,7 @@ private fun ReaderTopBar(
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
+            PressIconButton(onClick = onBack) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "返回", tint = palette.text)
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -818,17 +819,17 @@ private fun ReaderTopBar(
                     )
                 }
             }
-            IconButton(onClick = onReadAloud) {
+            PressIconButton(onClick = onReadAloud) {
                 Icon(Icons.Default.VolumeUp, contentDescription = "朗读", tint = palette.text)
             }
-            IconButton(onClick = onOpenBookmarks) {
+            PressIconButton(onClick = onOpenBookmarks) {
                 Icon(Icons.Default.BookmarkAdd, contentDescription = "书签", tint = palette.text)
             }
-            IconButton(onClick = onOpenNotes) {
+            PressIconButton(onClick = onOpenNotes) {
                 Icon(Icons.Default.EditNote, contentDescription = "笔记", tint = palette.text)
             }
             Box {
-                IconButton(onClick = { onMenuToggle(true) }) {
+                PressIconButton(onClick = { onMenuToggle(true) }) {
                     Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = palette.text)
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuToggle(false) }) {
@@ -887,24 +888,24 @@ private fun ReaderBottomBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onOpenToc) {
+                PressIconButton(onClick = onOpenToc) {
                     Icon(Icons.Default.List, contentDescription = "目录", tint = palette.text)
                 }
                 if (!isPdf && chapterCount > 1) {
-                    IconButton(onClick = onPrev) {
+                    PressIconButton(onClick = onPrev) {
                         Icon(Icons.Default.NavigateBefore, contentDescription = "上一章", tint = palette.text)
                     }
-                    IconButton(onClick = onNext) {
+                    PressIconButton(onClick = onNext) {
                         Icon(Icons.Default.NavigateNext, contentDescription = "下一章", tint = palette.text)
                     }
                 }
-                IconButton(onClick = onOpenSettings) {
+                PressIconButton(onClick = onOpenSettings) {
                     Icon(Icons.Default.FormatSize, contentDescription = "字号与主题", tint = palette.text)
                 }
-                IconButton(onClick = onAddBookmark) {
+                PressIconButton(onClick = onAddBookmark) {
                     Icon(Icons.Default.BookmarkAdd, contentDescription = "加书签", tint = palette.text)
                 }
-                IconButton(onClick = onAddNote) {
+                PressIconButton(onClick = onAddNote) {
                     Icon(Icons.Default.EditNote, contentDescription = "写笔记", tint = palette.text)
                 }
             }

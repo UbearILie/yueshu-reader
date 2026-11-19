@@ -1,4 +1,7 @@
 package com.latiao.reader.ui.settings
+import com.latiao.reader.ui.theme.bouncyClickable
+import com.latiao.reader.ui.theme.PressTextButton
+import com.latiao.reader.ui.theme.PressFilterChip
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -130,7 +133,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReaderFont.entries.forEach { f ->
-                    FilterChip(
+                    PressFilterChip(
                         selected = prefs.font == f,
                         onClick = { scope.launch { settings.setFont(f) } },
                         label = {
@@ -160,7 +163,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PageMode.entries.forEach { m ->
-                    FilterChip(
+                    PressFilterChip(
                         selected = prefs.pageMode == m,
                         onClick = { scope.launch { settings.setPageMode(m) } },
                         label = {
@@ -184,7 +187,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { m ->
-                    FilterChip(
+                    PressFilterChip(
                         selected = prefs.themeMode == m,
                         onClick = {
                             scope.launch {
@@ -228,7 +231,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                                     if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
                                     else Modifier.border(1.dp, Color.LightGray, CircleShape)
                                 )
-                                .clickable { scope.launch { settings.setReaderBg(bg) } },
+                                .bouncyClickable { scope.launch { settings.setReaderBg(bg) } },
                             contentAlignment = Alignment.Center
                         ) {
                             Text("A", color = palette.text, fontSize = 16.sp)
@@ -365,7 +368,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                 visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None
                 else PasswordVisualTransformation(),
                 trailingIcon = {
-                    TextButton(onClick = { showKey = !showKey }) {
+                    PressTextButton(onClick = { showKey = !showKey }) {
                         Text(if (showKey) "隐藏" else "显示")
                     }
                 },
@@ -417,7 +420,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = {
+                PressTextButton(onClick = {
                     scope.launch {
                         app.rss.clearTranslateCache()
                         cacheCount = app.rss.translateCacheCount()
@@ -459,7 +462,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 com.latiao.reader.data.tts.TtsVoices.MOODS.values.forEach { m ->
-                    FilterChip(
+                    PressFilterChip(
                         selected = prefs.ttsMood == m.key,
                         onClick = { scope.launch { settings.setTtsMood(m.key) } },
                         label = { Text(m.label, fontSize = 11.sp) }
@@ -491,7 +494,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                     "当前音频缓存 ${if (ttsCacheCount < 0) "…" else ttsCacheCount} 段",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = {
+                PressTextButton(onClick = {
                     scope.launch {
                         app.tts.clearCache()
                         ttsCacheCount = app.tts.cacheCount()
@@ -518,7 +521,7 @@ private fun VoicePicker(
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (selectedId == v.id) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { onSelect(v.id) }
+                    .bouncyClickable { onSelect(v.id) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

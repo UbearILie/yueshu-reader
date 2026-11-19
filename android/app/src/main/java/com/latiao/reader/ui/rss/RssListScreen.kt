@@ -1,4 +1,7 @@
 package com.latiao.reader.ui.rss
+import com.latiao.reader.ui.theme.bouncyClickable
+import com.latiao.reader.ui.theme.PressIconButton
+import com.latiao.reader.ui.theme.PressTextButton
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -273,7 +276,7 @@ private fun MetroFeedCard(
             .fillMaxWidth()
             .alpha(if (article.read) 0.62f else 1f)
             .background(c.surfaceAlt)
-            .clickable(onClick = onClick)
+            .bouncyClickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
@@ -397,7 +400,7 @@ private fun FeedManager(
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
-            TextButton(onClick = {
+            PressTextButton(onClick = {
                 if (newCategory.isNotBlank()) {
                     onAddCategory(newCategory)
                     newCategory = ""
@@ -422,12 +425,12 @@ private fun FeedManager(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.width(6.dp))
-                    IconButton(onClick = {
+                    PressIconButton(onClick = {
                         renameTarget = c; renameValue = c
                     }, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Default.Edit, contentDescription = "重命名分类", modifier = Modifier.size(17.dp))
                     }
-                    IconButton(onClick = { onRemoveCategory(c) }, modifier = Modifier.size(34.dp)) {
+                    PressIconButton(onClick = { onRemoveCategory(c) }, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Default.Delete, contentDescription = "删除分类", modifier = Modifier.size(17.dp))
                     }
                 } else {
@@ -476,7 +479,7 @@ private fun FeedManager(
                     }
                     // 点这里改分类
                     Box {
-                        TextButton(onClick = { catMenu = true }) {
+                        PressTextButton(onClick = { catMenu = true }) {
                             Text(
                                 "分类：${f.category}",
                                 style = MaterialTheme.typography.labelSmall,
@@ -495,7 +498,7 @@ private fun FeedManager(
                     }
                 }
                 Switch(checked = f.enabled, onCheckedChange = { onToggle(f.id, it) })
-                IconButton(onClick = { onDelete(f.id) }) {
+                PressIconButton(onClick = { onDelete(f.id) }) {
                     Icon(Icons.Default.Delete, contentDescription = "删除")
                 }
             }
@@ -524,7 +527,7 @@ private fun FeedManager(
         // 添加时选分类
         var addMenu by remember { mutableStateOf(false) }
         Box {
-            TextButton(onClick = { addMenu = true }) {
+            PressTextButton(onClick = { addMenu = true }) {
                 Text("归入分类：${addCategory ?: RssCatalog.UNCATEGORIZED}")
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
             }
@@ -538,7 +541,7 @@ private fun FeedManager(
             }
         }
         Spacer(Modifier.height(6.dp))
-        TextButton(
+        PressTextButton(
             onClick = {
                 onAdd(title, url, addCategory ?: RssCatalog.UNCATEGORIZED) { ok, msg ->
                     tip = msg
@@ -568,12 +571,12 @@ private fun FeedManager(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                PressTextButton(onClick = {
                     if (renameValue.isNotBlank()) onRenameCategory(target, renameValue)
                     renameTarget = null
                 }) { Text("确定") }
             },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("取消") } }
+            dismissButton = { PressTextButton(onClick = { renameTarget = null }) { Text("取消") } }
         )
     }
 }

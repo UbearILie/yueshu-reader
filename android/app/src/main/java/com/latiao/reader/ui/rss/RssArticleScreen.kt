@@ -1,4 +1,6 @@
 package com.latiao.reader.ui.rss
+import com.latiao.reader.ui.theme.PressIconButton
+import com.latiao.reader.ui.theme.PressFilterChip
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -131,13 +133,13 @@ fun RssArticleScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    PressIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
                     article?.let { a ->
-                        IconButton(onClick = { vm.setStarred(!a.starred) }) {
+                        PressIconButton(onClick = { vm.setStarred(!a.starred) }) {
                             Icon(
                                 Icons.Default.Star,
                                 contentDescription = "收藏",
@@ -146,14 +148,14 @@ fun RssArticleScreen(
                             )
                         }
                     }
-                    IconButton(onClick = vm::translate, enabled = !translating) {
+                    PressIconButton(onClick = vm::translate, enabled = !translating) {
                         if (translating) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
                             Icon(Icons.Default.Translate, contentDescription = "整篇翻译")
                         }
                     }
-                    IconButton(onClick = { openReadAloud() }) {
+                    PressIconButton(onClick = { openReadAloud() }) {
                         Icon(Icons.Default.VolumeUp, contentDescription = "朗读文章")
                     }
                 }
@@ -180,7 +182,7 @@ fun RssArticleScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TranslateMode.entries.forEach { m ->
-                    FilterChip(
+                    PressFilterChip(
                         selected = mode == m,
                         onClick = { vm.setMode(m) },
                         label = {

@@ -1,4 +1,9 @@
 package com.latiao.reader.ui.shelf
+import com.latiao.reader.ui.theme.bouncyClickable
+import com.latiao.reader.ui.theme.bouncyCombinedClickable
+import com.latiao.reader.ui.theme.PressButton
+import com.latiao.reader.ui.theme.PressOutlinedButton
+import com.latiao.reader.ui.theme.PressTextButton
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -136,8 +141,8 @@ fun ShelfScreen(
                         )
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Button(onClick = { launcher.launch(arrayOf("*/*")) }) { Text("导入图书") }
-                            OutlinedButton(onClick = onOpenSettings) { Text("设置") }
+                            PressButton(onClick = { launcher.launch(arrayOf("*/*")) }) { Text("导入图书") }
+                            PressOutlinedButton(onClick = onOpenSettings) { Text("设置") }
                         }
                     }
                 }
@@ -184,12 +189,12 @@ fun ShelfScreen(
             title = { Text("移出书架") },
             text = { Text("《${book.title}》及其书签、笔记都会被删除，原文件不受影响。") },
             confirmButton = {
-                TextButton(onClick = {
+                PressTextButton(onClick = {
                     vm.deleteBook(book)
                     pendingDelete = null
                 }) { Text("删除") }
             },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
+            dismissButton = { PressTextButton(onClick = { pendingDelete = null }) { Text("取消") } }
         )
     }
 }
@@ -204,7 +209,7 @@ private fun MetroContinueCard(book: Book, onContinue: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .background(c.surfaceAlt)
-                .clickable(onClick = onContinue)
+                .bouncyClickable(onClick = onContinue)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -262,7 +267,7 @@ private fun MetroBookCard(book: Book, onClick: () -> Unit, onLongClick: () -> Un
         modifier = Modifier
             .fillMaxWidth()
             .background(c.surfaceAlt)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .bouncyCombinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(modifier = Modifier.aspectRatio(0.68f)) {
             BookCover(
