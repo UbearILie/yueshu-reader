@@ -93,6 +93,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.latiao.reader.ReaderApplication
 import com.latiao.reader.model.Block
@@ -245,7 +248,8 @@ fun ReaderScreen(
         showTts = true
     }
 
-    LaunchedEffect(Unit) { vm.consumePendingJump() }
+    // 书签 / 笔记跳转：等书读出来再消费，避免 book 还是 null 时把一次性跳转吞掉
+    LaunchedEffect(book?.id) { if (book != null) vm.consumePendingJump() }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -254,14 +258,35 @@ fun ReaderScreen(
         }
     }
 
-    // 恢复上次阅读位置：在全书连续流里定位到那个块
+    // 用户主动跳转（目录 / 书签 / 进度条）：与启动还原分开，互不干扰
     LaunchedEffect(state.scrollKeyToken, book?.id) {
         val key = state.scrollKey ?: return@LaunchedEffect
         val idx = state.flat.indexOfFirst { it.key == key }
         if (idx >= 0) listState.scrollToItem(idx)
     }
 
-    // 滚动时上报进度（文本类书籍走连续流）
+    // 还原上次阅读位置：连续流是后台陆续接章的，命中失败就一直重试；
+    // 全书加载完仍找不到（章节结构变化）时按总进度兜底，绝不静默停在开头。
+    LaunchedEffect(state.restoreToken, book?.id) {
+        val key = state.restoreKey ?: return@LaunchedEffect
+        val flat = state.flat
+        val idx = flat.indexOfFirst { it.key == key }
+        when {
+            idx >= 0 -> {
+                listState.scrollToItem(idx)
+                vm.onRestored()
+            }
+            state.flatReady && flat.isNotEmpty() -> {
+                val last = flat.lastIndex
+                listState.scrollToItem((state.restoreRatio * last).toInt().coerceIn(0, last))
+                vm.onRestored()
+            }
+            // 否则保留 restoreKey，下一次连续流变长时再试
+        }
+    }
+
+    // 滚动时上报进度（文本类书籍走连续流）。
+    // ViewModel 有 hydrated / restored 门闩，还原完成前的 0 不会被当成阅读位置。
     LaunchedEffect(listState, book?.id, book?.type) {
         if (book == null || book.type == BookType.PDF) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }
@@ -272,20 +297,23 @@ fun ReaderScreen(
             }
     }
 
-    // 进度落库防抖
+    // 进度写入主存储（防抖）。即时镜像已在每次位置上报时同步写好，
+    // 因此即使这次防抖没赶上、或退出时协程被取消，进度也不会丢。
     LaunchedEffect(listState, book?.id) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
-            .debounce(600)
+            .debounce(350)
             .collectLatest { vm.persist() }
     }
 
-    // 滑到最顶时往前续一章，并把滚动位置补回去（避免内容跳动）
+    // 滑到最顶时往前续一章，并把滚动位置补回去（避免内容跳动）。
+    // 还原滚动完成前不参与，否则会与还原协程抢同一个 listState，把位置冲掉。
     LaunchedEffect(listState, book?.id, book?.type) {
         if (book == null || book.type == BookType.PDF) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .collectLatest { index ->
+                if (!vm.isRestored) return@collectLatest
                 if (index <= 2) {
                     val added = vm.loadPreviousChapter()
                     if (added > 0) listState.scrollToItem(index + added)
@@ -325,7 +353,20 @@ fun ReaderScreen(
         }
     }
 
-    DisposableEffect(Unit) { onDispose { vm.persist() } }
+    // 离开阅读页 / 切后台 / 锁屏：把进度同步刷盘。
+    // 只靠 onDispose 不够 —— 按 Home 键时 composition 并不销毁，而 ViewModel 的
+    // 协程可能已被取消；即时镜像的同步 commit 不依赖任何协程作用域。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) vm.flush()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            vm.flush()
+        }
+    }
 
     // 屏幕常亮
     DisposableEffect(prefs.keepScreenOn) {
@@ -369,6 +410,7 @@ fun ReaderScreen(
                         palette = palette,
                         scrollPage = state.scrollPage,
                         pageToken = state.pageToken,
+                        onRestored = vm::onRestored,
                         onPageCount = { pdfPageCount = it },
                         onPageChanged = { page ->
                             val ratio = if (pdfPageCount > 0) (page + 1f) / pdfPageCount else 0f

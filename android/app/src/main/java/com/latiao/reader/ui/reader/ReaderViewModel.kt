@@ -19,12 +19,15 @@ import com.latiao.reader.model.BookType
 import com.latiao.reader.model.ChapterContent
 import com.latiao.reader.model.Locator
 import com.latiao.reader.model.TocEntry
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 连续流里的一个块：带上它属于第几章、章内第几段，
@@ -50,9 +53,15 @@ data class ReaderUiState(
     val flat: List<FlatBlock> = emptyList(),
     /** 全书是否已经全部加载进流里 */
     val flatReady: Boolean = false,
-    /** 需要滚动到的块 key */
+    /** 需要滚动到的块 key（用户主动跳转：目录 / 书签 / 进度条） */
     val scrollKey: String? = null,
     val scrollKeyToken: Int = 0,
+    /** 启动时要还原的块 key。命中或兜底后由 onRestored() 清空 */
+    val restoreKey: String? = null,
+    /** 每次连续流长度变化且尚未还原时递增，驱动 UI 重试定位 */
+    val restoreToken: Int = 0,
+    /** 块 key 始终找不到时（章节结构变化），按总进度兜底定位 */
+    val restoreRatio: Float = 0f,
     /** PDF 需要滚动到的页码 */
     val scrollPage: Int = 0,
     val pageToken: Int = 0,
@@ -96,6 +105,29 @@ class ReaderViewModel(
     /** 当前视口顶部所在的连续流下标，书签/笔记摘录用 */
     private var currentFlatIndex: Int = 0
 
+    // ------------------------------------------------------------------ 进度可靠性门闩
+    //
+    // 曾有四类丢进度，全部源于「进度被不该写的时机写掉」：
+    //   1. 书还在异步解析时，滚动监听就发出 firstVisibleItemIndex=0，
+    //      防抖到点后把「还没初始化的 Locator()」写回数据库，抹掉真实进度；
+    //   2. 每次防抖都 launch 一个独立写库协程，旧值可能后于新值落库，进度回退；
+    //   3. 退出时最后一次滚动没过防抖窗口，且 viewModelScope 随即被取消；
+    //   4. 还原滚动还没完成，firstVisibleItemIndex=0 被当成真实位置上报并写库。
+    // 下面四个门闩 + 版本仲裁 + 即时镜像逐一堵住它们。
+
+    /** 已从存储读到进度并装进 current。false 时任何写库一律拒绝 */
+    @Volatile private var hydrated = false
+    /** 已把列表滚动到还原位置。false 时 firstVisibleItemIndex 是假位置，不上报 */
+    @Volatile private var restored = false
+    /** current 被一次有效阅读动作更新过。从库里读回来的原值不需要反写 */
+    @Volatile private var dirty = false
+    /** 每次位置变更递增，写库时校验，杜绝并发协程乱序覆盖 */
+    private val revision = AtomicLong(0L)
+    private val persistMutex = Mutex()
+    @Volatile private var lastPersistedRevision = -1L
+
+    val isRestored: Boolean get() = restored
+
     val bookmarks: StateFlow<List<BookmarkEntity>> =
         repo.bookmarks(bookId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -110,6 +142,16 @@ class ReaderViewModel(
                 return@launch
             }
             book = b
+            // 主存储与即时镜像取较新的一份：上次退出时 Room 的异步写没赶上也能还原。
+            // 仲裁本身若因存储异常失败，降级到 Room 原值，绝不让阅读页卡在「正在打开」。
+            val saved = runCatching { repo.resolveProgress(b) }.getOrElse {
+                Locator(
+                    chapterIndex = b.chapterIndex,
+                    blockIndex = b.blockIndex,
+                    pageIndex = b.pageIndex,
+                    ratio = b.ratio
+                )
+            }
             var tocError: String? = null
             val toc = runCatching { repo.loadToc(b) }
                 .onFailure { tocError = it.message }
@@ -117,20 +159,23 @@ class ReaderViewModel(
             val count = runCatching { repo.chapterCount(b) }.getOrDefault(1)
             val safeCount = count.coerceAtLeast(1)
             // 坏进度可能越界，收敛到合法章节
-            val safeChapter = b.chapterIndex.coerceIn(0, safeCount - 1).coerceAtLeast(0)
+            val safeChapter = saved.chapterIndex.coerceIn(0, safeCount - 1).coerceAtLeast(0)
             current = Locator(
                 chapterIndex = safeChapter,
-                blockIndex = b.blockIndex.coerceAtLeast(0),
-                pageIndex = b.pageIndex,
-                ratio = b.ratio
+                blockIndex = saved.blockIndex.coerceAtLeast(0),
+                pageIndex = saved.pageIndex,
+                ratio = saved.ratio.coerceIn(0f, 1f)
             )
+            // 门闩必须放在 current 装好之后：在此之前 hydrated=false，写库全部被拒
+            hydrated = true
             uiState = uiState.copy(
                 book = b,
                 toc = toc,
                 chapterCount = safeCount,
                 loading = false,
-                scrollPage = b.pageIndex,
+                scrollPage = current.pageIndex,
                 pageToken = uiState.pageToken + 1,
+                restoreRatio = current.ratio,
                 contentError = tocError
             )
             if (b.type == BookType.PDF) return@launch
@@ -151,11 +196,19 @@ class ReaderViewModel(
                     ?: if (c != null) "第 ${idx + 1} 章无正文" else "读取失败"
             }
             if (loadedIndex >= 0) {
-                current = current.copy(chapterIndex = loadedIndex, chapterTitle = loaded[loadedIndex]?.title.orEmpty())
+                // 只更新显示用标题，绝不改写 chapterIndex：
+                // 首章兜底到别的章节时，用户的进度定位点必须原样保留，不能被写坏
+                current = current.copy(chapterTitle = loaded[loadedIndex]?.title.orEmpty())
             } else {
                 uiState = uiState.copy(contentError = lastError ?: "未能读取任何章节")
             }
-            emitFlat(scrollToKey = keyOf(current.chapterIndex, current.blockIndex))
+            emitFlat()
+            // 还原目标单独交给 UI：命中失败会随连续流增长不断重试，
+            // 全部加载完仍找不到才按总进度兜底，绝不静默停在开头
+            uiState = uiState.copy(
+                restoreKey = keyOf(current.chapterIndex, current.blockIndex),
+                restoreToken = uiState.restoreToken + 1
+            )
             // 诊断落盘：错误块也算失败，不能因为「有块」就误判为成功而不写日志
             maybeWriteEpubDiag("阅读页首章加载后出现错误块")
 
@@ -180,12 +233,16 @@ class ReaderViewModel(
     }
 
     private fun emitFlat(scrollToKey: String? = null) {
+        val flat = rebuildFlat()
+        // 还没还原时，只要连续流变长就再给 UI 一次定位机会（后台章节是陆续接进来的）
+        val retry = uiState.restoreKey != null && flat.size != uiState.flat.size
         uiState = uiState.copy(
-            flat = rebuildFlat(),
+            flat = flat,
             chapter = loaded[current.chapterIndex],
-            chapterTitle = loaded[current.chapterIndex]?.title.orEmpty(),
+            chapterTitle = loaded[current.chapterIndex]?.title ?: current.chapterTitle,
             scrollKey = scrollToKey ?: uiState.scrollKey,
-            scrollKeyToken = if (scrollToKey != null) uiState.scrollKeyToken + 1 else uiState.scrollKeyToken
+            scrollKeyToken = if (scrollToKey != null) uiState.scrollKeyToken + 1 else uiState.scrollKeyToken,
+            restoreToken = if (retry) uiState.restoreToken + 1 else uiState.restoreToken
         )
     }
 
@@ -205,43 +262,53 @@ class ReaderViewModel(
 
     /** 后台把其余章节依次接进流里（只向后追加，不会打断当前阅读位置） */
     private suspend fun loadRest(b: Book) {
-        val total = uiState.chapterCount
-        // 从已加载的最大章节之后开始；若一章都没加载成功，则从 0 开始兜底
-        val anchor = mutex.withLock { loaded.keys.maxOrNull() }
-        val start = (anchor ?: -1)
-        var lastEmit = 0L
-        var failures = 0
-        for (i in start + 1 until total) {
-            if (!ensureChapter(i)) failures++
-            val now = System.currentTimeMillis()
-            if (now - lastEmit > 300) {
-                lastEmit = now
-                emitFlat()
+        try {
+            val total = uiState.chapterCount
+            // 从已加载的最大章节之后开始；若一章都没加载成功，则从 0 开始兜底
+            val anchor = mutex.withLock { loaded.keys.maxOrNull() }
+            val start = (anchor ?: -1)
+            var lastEmit = 0L
+            var failures = 0
+            for (i in start + 1 until total) {
+                if (!ensureChapter(i)) failures++
+                val now = System.currentTimeMillis()
+                if (now - lastEmit > 300) {
+                    lastEmit = now
+                    emitFlat()
+                }
             }
-        }
-        // 若前面还有未加载的章节（首章从中间开始时），补上
-        val minLoaded = mutex.withLock { loaded.keys.minOrNull() }
-        if (minLoaded != null && minLoaded > 0) {
-            for (i in 0 until minLoaded) {
-                ensureChapter(i)
+            // 若前面还有未加载的章节（首章从中间开始时），补上
+            val minLoaded = mutex.withLock { loaded.keys.minOrNull() }
+            if (minLoaded != null && minLoaded > 0) {
+                for (i in 0 until minLoaded) {
+                    ensureChapter(i)
+                }
             }
+            emitFlat()
+            // 一章都没进来时给出可见错误
+            if (mutex.withLock { loaded.isEmpty() } && b.type == BookType.EPUB) {
+                uiState = uiState.copy(contentError = "全部 $total 章均无法加载（失败 $failures 次）")
+            }
+            // 有错误块就写诊断（覆盖「每章都返回错误文字块」这种伪成功场景）
+            maybeWriteEpubDiag("loadRest 结束后发现错误块（失败 $failures 次）")
+        } finally {
+            // 无论后台加载是否异常都要收口：否则还原目标永远等不到最后一次重试机会，
+            // restored 一直为 false，用户滚动反而不会被记录。
+            // 块 key 始终找不到时由 UI 按总进度兜底，绝不静默停在开头。
+            uiState = uiState.copy(
+                flatReady = true,
+                restoreToken = if (uiState.restoreKey != null) uiState.restoreToken + 1 else uiState.restoreToken
+            )
         }
-        emitFlat()
-        // 一章都没进来时给出可见错误
-        if (mutex.withLock { loaded.isEmpty() } && b.type == BookType.EPUB) {
-            uiState = uiState.copy(contentError = "全部 $total 章均无法加载（失败 $failures 次）")
-        }
-        // 有错误块就写诊断（覆盖「每章都返回错误文字块」这种伪成功场景）
-        maybeWriteEpubDiag("loadRest 结束后发现错误块（失败 $failures 次）")
-        uiState = uiState.copy(flatReady = true)
     }
 
     /**
      * 往前接一章。返回新增的块数 —— 因为是在列表头部插入，
      * UI 必须按这个数量把滚动位置补回来，否则画面会跳。
-     * 已经在第一章时返回 0。
+     * 已经在第一章、或还原滚动还没完成时返回 0。
      */
     suspend fun loadPreviousChapter(): Int {
+        if (!restored) return 0
         val b = book ?: return 0
         val min = mutex.withLock { loaded.keys.minOrNull() } ?: return 0
         val target = min - 1
@@ -276,6 +343,8 @@ class ReaderViewModel(
                 blockIndex = block,
                 chapterTitle = loaded[index]?.title.orEmpty()
             )
+            cancelRestore()
+            markDirty()
             emitFlat(scrollToKey = keyOf(index, block))
             persist()
         }
@@ -305,6 +374,8 @@ class ReaderViewModel(
             BookType.EPUB -> loadChapter(entry.chapterIndex, entry.blockIndex)
             BookType.TXT, BookType.MD -> {
                 current = current.copy(blockIndex = entry.blockIndex)
+                cancelRestore()
+                markDirty()
                 uiState = uiState.copy(
                     scrollKey = keyOf(0, entry.blockIndex),
                     scrollKeyToken = uiState.scrollKeyToken + 1
@@ -326,6 +397,8 @@ class ReaderViewModel(
             chapterTitle = item.chapterTitle,
             ratio = (index.coerceIn(0, flat.lastIndex).toFloat() / (flat.size - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
         )
+        cancelRestore()
+        markDirty()
         uiState = uiState.copy(
             chapter = loaded[item.chapterIndex],
             chapterTitle = item.chapterTitle,
@@ -337,22 +410,27 @@ class ReaderViewModel(
 
     fun jumpToPage(page: Int) {
         current = current.copy(pageIndex = page)
+        cancelRestore()
+        markDirty()
         uiState = uiState.copy(scrollPage = page, pageToken = uiState.pageToken + 1)
         persist()
     }
 
     fun consumePendingJump() {
         val jump = app.pendingJump ?: return
-        if (jump.bookId != bookId) return
+        if (jump.bookId != bookId || book == null) return
         app.pendingJump = null
         when (book?.type) {
             BookType.EPUB -> loadChapter(jump.chapterIndex, jump.blockIndex)
             BookType.TXT, BookType.MD -> {
                 current = current.copy(blockIndex = jump.blockIndex)
+                cancelRestore()
+                markDirty()
                 uiState = uiState.copy(
                     scrollKey = keyOf(0, jump.blockIndex),
                     scrollKeyToken = uiState.scrollKeyToken + 1
                 )
+                persist()
             }
             BookType.PDF -> jumpToPage(jump.pageIndex)
             null -> Unit
@@ -382,6 +460,8 @@ class ReaderViewModel(
 
     /** 滚动时上报：连续流下标 → 章 / 段 / 总进度 */
     fun reportFlatPosition(flatIndex: Int) {
+        // 还原完成前的 firstVisibleItemIndex=0 是列表初始位置，不是阅读位置
+        if (!hydrated || !restored) return
         val flat = uiState.flat
         if (flat.isEmpty()) return
         currentFlatIndex = flatIndex.coerceIn(0, flat.lastIndex)
@@ -401,6 +481,7 @@ class ReaderViewModel(
             chapterTitle = item.chapterTitle,
             ratio = ratio
         )
+        markDirty()
         if (item.chapterIndex != uiState.chapter?.index) {
             uiState = uiState.copy(chapter = loaded[item.chapterIndex], chapterTitle = item.chapterTitle)
         }
@@ -413,11 +494,83 @@ class ReaderViewModel(
         ratio: Float = current.ratio,
         chapterTitle: String = current.chapterTitle
     ) {
+        if (!hydrated || !restored) return
         current = Locator(chapterIndex, blockIndex, pageIndex, chapterTitle, ratio)
+        markDirty()
     }
 
+    /** 主动跳转本身就是最终定位，取消尚未完成的启动还原 */
+    private fun cancelRestore() {
+        restored = true
+        if (uiState.restoreKey != null) {
+            uiState = uiState.copy(restoreKey = null)
+        }
+    }
+
+    /**
+     * 标记 current 被一次有效阅读动作改变：
+     * 允许落库、推进版本号、并立即写入不依赖协程的即时镜像。
+     */
+    private fun markDirty() {
+        if (!hydrated) return
+        dirty = true
+        revision.incrementAndGet()
+        repo.saveProgressImmediate(bookId, current)
+    }
+
+    /** UI 已把列表滚动到还原位置，此后 firstVisibleItemIndex 才是真实阅读位置 */
+    fun onRestored() {
+        if (restored) return
+        restored = true
+        if (uiState.restoreKey != null) {
+            uiState = uiState.copy(restoreKey = null)
+        }
+        persist()
+    }
+
+    /**
+     * 把当前进度写回主存储。版本仲裁保证只有最新状态能落库，
+     * NonCancellable 保证退出时协程被取消也能写完最后一次。
+     */
     fun persist() {
-        viewModelScope.launch { repo.saveProgress(bookId, current) }
+        if (!hydrated || !dirty) return
+        val rev = revision.get()
+        if (rev <= lastPersistedRevision) return
+        val snapshot = current
+        viewModelScope.launch {
+            persistMutex.withLock {
+                // 期间又有更新的位置：放弃这次旧写，避免旧值后落库造成进度回退
+                if (rev != revision.get() || rev <= lastPersistedRevision) return@withLock
+                withContext(NonCancellable) {
+                    runCatching { repo.saveProgress(bookId, snapshot) }
+                }
+                lastPersistedRevision = rev
+            }
+        }
+    }
+
+    /**
+     * 离开阅读页 / 切后台：先把即时镜像同步刷盘（不依赖任何协程作用域，
+     * 进程随后被系统回收也不会丢），再尽力补齐主存储。
+     */
+    fun flush() {
+        if (hydrated && dirty) {
+            val snapshot = current
+            val rev = revision.get()
+            repo.saveProgressImmediate(bookId, snapshot)
+            repo.flushProgress()
+            viewModelScope.launch {
+                persistMutex.withLock {
+                    if (rev < lastPersistedRevision) return@withLock
+                    withContext(NonCancellable) {
+                        runCatching { repo.saveProgress(bookId, snapshot) }
+                    }
+                    lastPersistedRevision = rev
+                }
+            }
+        } else {
+            repo.flushProgress()
+        }
     }
 
     // ------------------------------------------------------------------ 书签 / 笔记

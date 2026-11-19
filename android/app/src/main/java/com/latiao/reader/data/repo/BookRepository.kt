@@ -22,6 +22,7 @@ import com.latiao.reader.model.ChapterContent
 import com.latiao.reader.model.Locator
 import com.latiao.reader.model.TocEntry
 import com.latiao.reader.util.FileUtils
+import com.latiao.reader.util.ReadingProgressStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -46,6 +47,8 @@ class BookRepository(context: Context) {
     private val mdCache = HashMap<Long, MdParser.MdContent>()
     private val chapterCache = HashMap<Long, ChapterContent>()
     private val cacheMutex = Mutex()
+    /** 进度即时镜像：独立于 Room，不升版本、不新增实体字段 */
+    private val progressStore = ReadingProgressStore(appContext)
 
     val books: Flow<List<Book>> = bookDao.observeAll().map { entities ->
         entities.map { it.toModel() }
@@ -162,6 +165,7 @@ class BookRepository(context: Context) {
         noteDao.deleteByBook(book.id)
         FileUtils.deleteQuietly(File(book.filePath))
         book.coverPath?.let { FileUtils.deleteQuietly(File(it)) }
+        progressStore.clear(book.id)
         cacheMutex.withLock {
             epubCache.remove(book.id)
             tocCache.remove(book.id)
@@ -235,14 +239,49 @@ class BookRepository(context: Context) {
 
     // ------------------------------------------------------------------ 进度
 
+    /**
+     * 恢复时取「较新的一份」：Room 主存储 vs 即时镜像。
+     * 镜像比 Room 新，说明上次退出时 Room 的异步写入没赶上（协程被取消 / 进程被回收），
+     * 这时以镜像为准，并立刻回写 Room，让两份存储重新对齐。
+     * 老版本没有镜像文件时返回 Room 的值，完全兼容。
+     */
+    suspend fun resolveProgress(book: Book): Locator = withContext(Dispatchers.IO) {
+        val room = Locator(
+            chapterIndex = book.chapterIndex,
+            blockIndex = book.blockIndex,
+            pageIndex = book.pageIndex,
+            ratio = book.ratio
+        )
+        val mirror = progressStore.load(book.id)
+        if (mirror != null && mirror.isMeaningful() && mirror.savedAt > book.lastReadAt) {
+            saveProgress(book.id, mirror.locator)
+            mirror.locator
+        } else {
+            room
+        }
+    }
+
+    /** 每次滚动即时写内存镜像：同步调用、不依赖协程作用域，退出 / 杀进程也不丢。 */
+    fun saveProgressImmediate(id: Long, locator: Locator) {
+        runCatching { progressStore.save(id, locator) }
+    }
+
+    /** 退出 / 切后台时把镜像强制同步刷盘。 */
+    fun flushProgress() {
+        runCatching { progressStore.flush() }
+    }
+
+    /** 主存储与即时镜像一起写，时间戳共用同一个值，便于下次启动做新旧仲裁。 */
     suspend fun saveProgress(id: Long, locator: Locator): Unit = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        progressStore.save(id, locator, now)
         bookDao.updateProgress(
             id,
             locator.chapterIndex,
             locator.blockIndex,
             locator.pageIndex,
             locator.ratio,
-            System.currentTimeMillis()
+            now
         )
     }
 

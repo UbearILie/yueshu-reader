@@ -4,7 +4,7 @@
 
 | 端 | 技术栈 | 目录 | 当前版本 |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v1.9.2 |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v1.9.3 |
 | Windows 桌面 | Electron + 原生 JS | `desktop/` | v1.9.3 |
 | 网页便携版 | 同上，独立分支 | `web/` | 随桌面版 |
 

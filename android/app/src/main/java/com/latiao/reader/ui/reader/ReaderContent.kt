@@ -119,6 +119,7 @@ fun PdfReaderContent(
     palette: ReaderPalette,
     scrollPage: Int,
     pageToken: Int,
+    onRestored: () -> Unit = {},
     onPageCount: (Int) -> Unit,
     onPageChanged: (Int) -> Unit
 ) {
@@ -141,6 +142,9 @@ fun PdfReaderContent(
 
     LaunchedEffect(pageToken) {
         listState.scrollToItem(scrollPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
+        // 还原完成前，onPageChanged 收到的 firstVisibleItemIndex=0 是假位置，
+        // 由 ViewModel 门闩挡住；这里放行之后才允许把页码写进进度。
+        onRestored()
     }
 
     LaunchedEffect(listState, pageCount) {
