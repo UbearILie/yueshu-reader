@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.latiao.reader.data.rss.TranslateConfig
@@ -66,7 +67,17 @@ data class ReaderPrefs(
     /** 氛围配方 key */
     val ttsMood: String = "intimate",
     /** 音频缓存上限，50..2000 */
-    val ttsCacheLimit: Int = 300
+    val ttsCacheLimit: Int = 300,
+
+    // ---- RSS 订阅自动刷新配置 ----
+    /** 刷新模式：manual（仅手动） / onopen（打开时补刷） / scheduled（每天定时） */
+    val rssRefreshMode: String = "manual",
+    /** onopen 模式：距上次刷新超过多少小时才补刷，1..72 */
+    val rssRefreshHours: Int = 6,
+    /** scheduled 模式：时间点 CSV（HH:mm，逗号分隔，最多 8 个），如 "08:00,20:00" */
+    val rssRefreshTimes: String = "08:00,20:00",
+    /** 上次成功自动刷新的时间戳（毫秒），运行时数据 */
+    val rssAutoLastAt: Long = 0L
 ) {
     fun toTranslateConfig() = TranslateConfig(
         enabled = translateEnabled,
@@ -104,6 +115,10 @@ class ReaderSettings(private val context: Context) {
         val TTS_VOICE = stringPreferencesKey("tts_voice_id")
         val TTS_MOOD = stringPreferencesKey("tts_mood")
         val TTS_CACHE_LIMIT = intPreferencesKey("tts_cache_limit")
+        val RSS_REFRESH_MODE = stringPreferencesKey("rss_refresh_mode")
+        val RSS_REFRESH_HOURS = intPreferencesKey("rss_refresh_hours")
+        val RSS_REFRESH_TIMES = stringPreferencesKey("rss_refresh_times")
+        val RSS_AUTO_LAST_AT = longPreferencesKey("rss_auto_last_at")
     }
 
     val prefs: Flow<ReaderPrefs> = context.settingsDataStore.data.map { p ->
@@ -129,7 +144,11 @@ class ReaderSettings(private val context: Context) {
             translateCacheLimit = p[Keys.TR_CACHE_LIMIT] ?: 500,
             ttsVoiceId = p[Keys.TTS_VOICE] ?: "xiaoxiao",
             ttsMood = p[Keys.TTS_MOOD] ?: "intimate",
-            ttsCacheLimit = p[Keys.TTS_CACHE_LIMIT] ?: 300
+            ttsCacheLimit = p[Keys.TTS_CACHE_LIMIT] ?: 300,
+            rssRefreshMode = p[Keys.RSS_REFRESH_MODE] ?: "manual",
+            rssRefreshHours = p[Keys.RSS_REFRESH_HOURS] ?: 6,
+            rssRefreshTimes = p[Keys.RSS_REFRESH_TIMES] ?: "08:00,20:00",
+            rssAutoLastAt = p[Keys.RSS_AUTO_LAST_AT] ?: 0L
         )
     }
 
@@ -159,6 +178,11 @@ class ReaderSettings(private val context: Context) {
     suspend fun setTtsVoice(v: String) = edit { it[Keys.TTS_VOICE] = v }
     suspend fun setTtsMood(v: String) = edit { it[Keys.TTS_MOOD] = v }
     suspend fun setTtsCacheLimit(v: Int) = edit { it[Keys.TTS_CACHE_LIMIT] = v.coerceIn(50, 2000) }
+
+    suspend fun setRssRefreshMode(v: String) = edit { it[Keys.RSS_REFRESH_MODE] = v }
+    suspend fun setRssRefreshHours(v: Int) = edit { it[Keys.RSS_REFRESH_HOURS] = v.coerceIn(1, 72) }
+    suspend fun setRssRefreshTimes(v: String) = edit { it[Keys.RSS_REFRESH_TIMES] = v }
+    suspend fun setRssAutoLastAt(v: Long) = edit { it[Keys.RSS_AUTO_LAST_AT] = v }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
         context.settingsDataStore.edit { block(it) }

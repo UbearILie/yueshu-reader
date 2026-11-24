@@ -318,6 +318,17 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
       <div class="setting-row" id="rowMinimizeTray"><label>关闭窗口时驻留托盘</label><label class="switch"><input id="setMinimizeTray" type="checkbox"><span>点 × 隐藏到托盘，不退出应用</span></label></div>
       <p class="hint-text" id="hintDesktop">托盘图标在屏幕右下角通知区域：单击唤出/隐藏窗口，右键可开关自启、驻留或退出。开机自启时静默驻留托盘，不弹窗。</p>
       <div class="setting-row"><label>数据目录</label><span class="hint-text" id="setDataDir">—</span></div>
+      <div class="setting-sep">RSS 订阅刷新</div>
+      <div class="setting-row"><label>更新方式</label>
+        <div class="chips" id="setRssRefreshMode">
+          <button data-v="manual">仅手动</button><button data-v="onopen">打开时补刷</button><button data-v="scheduled">每天定时</button>
+        </div>
+      </div>
+      <p class="hint-text" id="rssRefreshHint">只在点「刷新全部」时更新订阅。</p>
+      <div class="setting-row" id="rssRefreshHoursRow"><label>补刷间隔 <b id="setRssHoursVal">6</b> 小时</label><input id="setRssHours" max="72" min="1" step="1" type="range"></div>
+      <div class="setting-row" id="rssRefreshTimesRow"><label>每天刷新时间点</label><input id="setRssTimes" type="text" placeholder="08:00,20:00" style="flex:1"></div>
+      <p class="hint-text" id="rssRefreshTimesHint">用 24 小时制，逗号分隔，最多 8 个；错过的时间会在下次打开时补上。</p>
+      <p class="hint-text" id="rssRefreshLast">—</p>
       <div class="setting-sep">键盘</div>
       <p class="hint-text">Ctrl+K 打开命令面板，可以搜索并到达全部功能；Ctrl+1 / 2 / 3 切换书架 / 书库 / RSS；F9 进入专注阅读（再按一次退出）。</p>
     </div>
@@ -481,6 +492,7 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
 <script data-page-node-id="2kKVIOSRsreLsnSWIAtgE0" src="js/parsers.js"></script>
 <script data-page-node-id="loV0o7zny6fzK62qswrYSk" src="js/opds.js"></script>
 <script src="js/rss.js"></script>
+<script src="js/autorefresh.js"></script>
 <script src="js/translator.js"></script>
 <script src="js/builtinGuide.js"></script>
 <script src="js/tts/voices.js"></script>

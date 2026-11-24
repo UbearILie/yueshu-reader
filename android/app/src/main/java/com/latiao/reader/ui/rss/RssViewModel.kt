@@ -11,6 +11,9 @@ import com.latiao.reader.data.rss.RssArticle
 import com.latiao.reader.data.rss.RssCatalog
 import com.latiao.reader.data.rss.RssFeed
 import com.latiao.reader.util.ReaderPrefs
+import com.latiao.reader.util.RssAutoRefresh
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -120,7 +123,7 @@ class RssViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh() {
-        if (_ui.value.refreshing) return
+        if (isRefreshing()) return
         viewModelScope.launch {
             _ui.value = _ui.value.copy(refreshing = true, refreshProgress = "准备刷新…")
             val results = app.rss.refreshAll { done, total ->
@@ -133,6 +136,36 @@ class RssViewModel(application: Application) : AndroidViewModel(application) {
                 refreshProgress = "",
                 toast = if (results.isEmpty()) "还没有订阅源" else "刷新完成：$ok/${results.size} 个源，共 $totalNew 篇"
             )
+        }
+    }
+
+    // ------------------------------------------------------------ 自动刷新
+    /** 手动与自动共用的 in-flight 锁，避免两路刷新互相叠加 */
+    private var refreshJob: Job? = null
+    private fun isRefreshing(): Boolean = refreshJob?.isActive == true || _ui.value.refreshing
+
+    /**
+     * 进入 RSS 页 / 从后台回到前台时调用。静默刷新：不弹进度、不弹 toast，
+     * 只更新列表；按设置里的模式与时间点判定，每轮至多触发一次。
+     */
+    fun maybeAutoRefresh() {
+        if (isRefreshing()) return
+        refreshJob = viewModelScope.launch {
+            val p = try { app.settings.prefs.first() } catch (e: Exception) { ReaderPrefs() }
+            val now = System.currentTimeMillis()
+            val d = RssAutoRefresh.decide(
+                p.rssRefreshMode, p.rssRefreshHours, p.rssRefreshTimes, p.rssAutoLastAt, now
+            )
+            if (!d.due) return@launch
+            // 自动刷新不显示全屏进度，仅在状态里安静标记，避免打断阅读
+            _ui.value = _ui.value.copy(refreshing = true, refreshProgress = "")
+            try {
+                val results = app.rss.refreshAll()
+                // 只有确实抓到了源才算成功刷新，避免离线空转把时间点推进去
+                if (results.isNotEmpty()) app.settings.setRssAutoLastAt(d.markAt)
+            } finally {
+                _ui.value = _ui.value.copy(refreshing = false, refreshProgress = "")
+            }
         }
     }
 

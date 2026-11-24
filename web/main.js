@@ -76,7 +76,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: false
+      spellcheck: false,
+      // RSS 定时刷新：窗口隐藏时仍保持定时器准确
+      backgroundThrottling: false
     }
   });
   if (saved.maximized) win.maximize();

@@ -60,6 +60,7 @@ import com.latiao.reader.util.ReaderBg
 import com.latiao.reader.util.ReaderFont
 import com.latiao.reader.util.ReaderPrefs
 import com.latiao.reader.util.ReaderSettings
+import com.latiao.reader.util.RssAutoRefresh
 import com.latiao.reader.util.ThemeMode
 import kotlinx.coroutines.launch
 
@@ -82,6 +83,9 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
     var showKey by remember { mutableStateOf(false) }
     var cacheCount by remember { mutableStateOf(-1) }
     LaunchedEffect(Unit) { cacheCount = app.rss.translateCacheCount() }
+
+    // RSS 自动刷新设置：时间点输入用本地状态，失焦写回
+    var refreshTimes by remember(prefs.rssRefreshTimes) { mutableStateOf(prefs.rssRefreshTimes) }
 
     // 语音朗读设置
     var ttsCacheCount by remember { mutableStateOf(-1) }
@@ -327,6 +331,83 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(10.dp))
+
+            // ---------- 订阅自动刷新 ----------
+            Text("订阅刷新", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "选择订阅内容的更新方式",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                listOf(
+                    RssAutoRefresh.MODE_MANUAL to "仅手动",
+                    RssAutoRefresh.MODE_ONOPEN to "打开时补刷",
+                    RssAutoRefresh.MODE_SCHEDULED to "每天定时"
+                ).forEach { (value, label) ->
+                    PressFilterChip(
+                        selected = prefs.rssRefreshMode == value,
+                        onClick = { scope.launch { settings.setRssRefreshMode(value) } },
+                        label = { Text(label) }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+            }
+            Text(
+                when (prefs.rssRefreshMode) {
+                    RssAutoRefresh.MODE_ONOPEN -> "打开应用或进入 RSS 时，距上次刷新足够久就自动更新一次。"
+                    RssAutoRefresh.MODE_SCHEDULED -> "到设定时间自动更新；错过的时间会在下次打开时补上。"
+                    else -> "只在点右上角刷新按钮时更新。"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (prefs.rssRefreshMode == RssAutoRefresh.MODE_ONOPEN) {
+                Spacer(Modifier.height(8.dp))
+                val hours = prefs.rssRefreshHours
+                Text("补刷间隔：$hours 小时", style = MaterialTheme.typography.titleSmall)
+                Slider(
+                    value = hours.toFloat(),
+                    onValueChange = { scope.launch { settings.setRssRefreshHours(it.toInt()) } },
+                    valueRange = 1f..72f,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (prefs.rssRefreshMode == RssAutoRefresh.MODE_SCHEDULED) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = refreshTimes,
+                    onValueChange = { refreshTimes = it },
+                    label = { Text("刷新时间点") },
+                    placeholder = { Text("08:00,20:00") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        PressTextButton(onClick = {
+                            val normalized = RssAutoRefresh.formatTimes(RssAutoRefresh.parseTimes(refreshTimes))
+                            refreshTimes = normalized.ifBlank { "08:00,20:00" }
+                            scope.launch { settings.setRssRefreshTimes(refreshTimes) }
+                        }) { Text("保存") }
+                    }
+                )
+                val parsed = RssAutoRefresh.parseTimes(refreshTimes)
+                Text(
+                    if (parsed.isEmpty()) "请用 24 小时制，如 08:00,12:30,20:00（最多 8 个）"
+                    else "已设 ${parsed.size} 个时间点：" + RssAutoRefresh.formatTimes(parsed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                RssAutoRefresh.describeLastAt(prefs.rssAutoLastAt, System.currentTimeMillis()),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

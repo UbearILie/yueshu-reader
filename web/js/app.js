@@ -131,6 +131,42 @@
     }
     // 语音朗读设置同步
     try { if (window.TTSUI) window.TTSUI.syncFromSettings(); } catch (e) { /* ignore */ }
+    // RSS 自动刷新设置回填
+    if ($('#setRssRefreshMode')) {
+      $$('#setRssRefreshMode button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.rssRefreshMode || 'manual')));
+      const hours = Number(s.rssRefreshHours) || 6;
+      $('#setRssHours').value = hours; $('#setRssHoursVal').textContent = hours;
+      $('#setRssTimes').value = Array.isArray(s.rssRefreshTimes) ? s.rssRefreshTimes.join(',') : (s.rssRefreshTimes || '');
+      applyRssRefreshSummary();
+    }
+  }
+
+  /** 根据当前模式显示/隐藏相关控件，并写模式说明与上次刷新时间 */
+  function applyRssRefreshSummary() {
+    if (!$('#setRssRefreshMode')) return;
+    const s = Store.settings();
+    const mode = s.rssRefreshMode || 'manual';
+    const hoursRow = $('#rssRefreshHoursRow'), timesRow = $('#rssRefreshTimesRow');
+    const timesHint = $('#rssRefreshTimesHint');
+    if (hoursRow) hoursRow.hidden = (mode !== 'onopen');
+    if (timesRow) timesRow.hidden = (mode !== 'scheduled');
+    if (timesHint) timesHint.hidden = (mode !== 'scheduled');
+    const hint = $('#rssRefreshHint');
+    if (hint) hint.textContent = mode === 'onopen'
+      ? '打开应用或进入 RSS 时，距上次刷新足够久就自动更新一次。'
+      : (mode === 'scheduled'
+        ? '每天到设定时间自动更新；错过的时间会在下次打开时补上。'
+        : '只在点「刷新全部」时更新订阅。');
+    const last = $('#rssRefreshLast');
+    if (last) {
+      const ms = Number(s.rssAutoLastAt) || 0;
+      if (!ms) last.textContent = '尚未自动刷新过';
+      else {
+        const diffH = Math.floor((Date.now() - ms) / 3600000);
+        last.textContent = diffH < 1 ? '几分钟前自动刷新过'
+          : (diffH < 24 ? diffH + ' 小时前自动刷新过' : Math.floor(diffH / 24) + ' 天前自动刷新过');
+      }
+    }
   }
 
   function buildBgChips() {
@@ -158,7 +194,7 @@
     $('#readerActions').hidden = (v !== 'reader');
     if (v === 'shelf') renderShelf();
     if (v === 'discover') renderDiscoverSources();
-    if (v === 'rss') renderRss();
+    if (v === 'rss') { renderRss(); if (window.AutoRefresh) window.AutoRefresh.checkNow(); }
     if (v !== 'reader') ReaderAPI.setTitle('');
   }
 
@@ -1180,7 +1216,23 @@
     $('#setAutoOpen').onchange = (e) => Store.setSetting('autoOpenLast', e.target.checked);
     $$('#setTheme button').forEach(b => b.onclick = () => { Store.setSetting('theme', b.dataset.v); applySettings(); });
     // ---- RSS + 翻译事件
-    $('#btnRssRefresh').onclick = doRssRefresh;
+    $('#btnRssRefresh').onclick = () => doRssRefresh();
+    $$('#setRssRefreshMode button').forEach(b => b.onclick = () => {
+      Store.setSetting('rssRefreshMode', b.dataset.v);
+      applySettings();
+      if (window.AutoRefresh) window.AutoRefresh.checkNow();
+    });
+    if ($('#setRssHours')) {
+      $('#setRssHours').oninput = (e) => { $('#setRssHoursVal').textContent = e.target.value; };
+      $('#setRssHours').onchange = (e) => Store.setSetting('rssRefreshHours', +e.target.value);
+    }
+    if ($('#setRssTimes')) {
+      $('#setRssTimes').onchange = (e) => {
+        const vals = (e.target.value || '').split(/[,，;；\s]+/).filter(Boolean);
+        Store.setSetting('rssRefreshTimes', window.AutoRefresh ? window.AutoRefresh.formatTimes(vals) : vals);
+        e.target.value = (Store.settings().rssRefreshTimes || []).join(',');
+      };
+    }
     $('#btnRssAddFeed').onclick = openRssFeedDlg;
     $('#btnRssFeedSave').onclick = saveRssFeed;
     const btnCat = $('#btnRssManageCategory');
@@ -1472,19 +1524,48 @@
     } finally { busy(false); }
   }
 
-  async function doRssRefresh() {
+  /** 刷新是否进行中（手动与自动共用，避免两路叠加） */
+  let rssRefreshing = false;
+
+  async function doRssRefresh(opts) {
+    opts = opts || {};
+    const silent = !!opts.silent;
+    if (rssRefreshing) return false;
     const feeds = Store.feeds().filter(f => f.enabled !== false);
-    if (!feeds.length) { toast('请先添加订阅源'); return; }
-    busy(true, '正在抓取 RSS…');
+    if (!feeds.length) { if (!silent) toast('请先添加订阅源'); return false; }
+    rssRefreshing = true;
+    if (!silent) busy(true, '正在抓取 RSS…');
     try {
-      const r = await Rss.refreshAll((i, n, name) => { rssStatus('抓取 ' + i + ' / ' + n + '：' + rssEsc(name)); });
-      renderRss();
-      rssStatus('抓取完成：新增 ' + r.added + ' 篇，更新 ' + r.updated + ' 篇' +
-        (r.failed.length ? '，失败 ' + r.failed.length + ' 个源' : ''));
-      toast('刷新完成');
+      const r = await Rss.refreshAll((i, n, name) => {
+        if (!silent) rssStatus('抓取 ' + i + ' / ' + n + '：' + rssEsc(name));
+      });
+      if (view === 'rss') renderRss();
+      if (!silent) {
+        rssStatus('抓取完成：新增 ' + r.added + ' 篇，更新 ' + r.updated + ' 篇' +
+          (r.failed.length ? '，失败 ' + r.failed.length + ' 个源' : ''));
+        toast('刷新完成');
+      }
+      return true;
     } catch (e) {
-      rssStatus('抓取失败：' + rssEsc((e && e.message) || e));
-    } finally { busy(false); }
+      if (!silent) rssStatus('抓取失败：' + rssEsc((e && e.message) || e));
+      return false;
+    } finally {
+      rssRefreshing = false;
+      if (!silent) busy(false);
+    }
+  }
+
+  /** 启动 RSS 自动刷新调度器（幂等） */
+  function startAutoRefresh() {
+    if (!window.AutoRefresh) return;
+    window.AutoRefresh.start({
+      getSettings: () => Store.settings(),
+      getLastAt: () => Number(Store.settings().rssAutoLastAt) || 0,
+      setLastAt: (ts) => { Store.setSetting('rssAutoLastAt', ts); applyRssRefreshSummary(); },
+      isBusy: () => rssRefreshing,
+      doSilentRefresh: () => doRssRefresh({ silent: true }),
+      onLog: (msg) => { try { console.log('[阅书] RSS ' + msg); } catch (e) {} }
+    });
   }
 
   function fillCategorySelect(sel, selected) {
@@ -1674,9 +1755,10 @@
       // 直接以阅读舞台为首帧
       openBook(id);
     }
+    startAutoRefresh();
     // 暴露给自动化冒烟测试
     window.__reader = { openBook, importFiles, switchView, openRssArticle, toast,
-      Store, Parsers, Opds, get cur() { return cur; } };
+      Store, Parsers, Opds, AutoRefresh: window.AutoRefresh, get cur() { return cur; } };
   }
 
   // Store 补一个书签备注方法

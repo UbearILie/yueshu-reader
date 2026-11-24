@@ -161,7 +161,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: false
+      spellcheck: false,
+      // RSS 定时刷新：窗口隐藏到托盘时仍保持定时器准确（Chromium 默认会节流后台窗口）
+      backgroundThrottling: false
     }
   });
   if (saved.maximized) win.maximize();

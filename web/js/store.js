@@ -36,7 +36,12 @@
     ttsRate: null,             // 自定义语速覆盖（null=用氛围预设）
     ttsPitch: null,            // 自定义音调覆盖
     ttsCacheLimit: 500,        // 朗读缓存条数上限（滚动淘汰）
-    ttsAutoPlayNext: false     // 朗读完一段自动下一段
+    ttsAutoPlayNext: false,    // 朗读完一段自动下一段
+    // ---- RSS 订阅自动刷新 ----
+    rssRefreshMode: 'manual',       // manual | onopen | scheduled
+    rssRefreshHours: 6,             // onopen：距上次刷新多少小时才补刷（1..72）
+    rssRefreshTimes: ['08:00', '20:00'], // scheduled：时间点（HH:mm，最多 8 个）
+    rssAutoLastAt: 0                // 上次成功自动刷新时间戳（毫秒）
   };
 
   const DEFAULT_SOURCES = [{
