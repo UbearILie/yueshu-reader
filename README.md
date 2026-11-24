@@ -4,11 +4,19 @@
 
 | 端 | 技术栈 | 目录 | 当前版本 |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v1.9.3 |
-| Windows 桌面 | Electron + 原生 JS | `desktop/` | v1.9.3 |
-| 网页便携版 | 同上，独立分支 | `web/` | 随桌面版 |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v1.9.4 |
+| Windows 桌面 | Electron + 原生 JS | `desktop/` | v1.9.4 |
+| 网页便携版 | 同上，独立分支 | `web/` | v1.9.4 |
 
-支持 EPUB（自研解析）、PDF、TXT、MD；书架 / 书签 / 笔记 / 目录、六档阅读背景、RSS 订阅与分类、AI 翻译、语音朗读。
+支持 EPUB（自研解析）、PDF、TXT、MD；书架 / 书签 / 笔记 / 目录、六档阅读背景、RSS 订阅与分类（手动 / 打开补刷 / 每天定时）、AI 翻译、语音朗读。
+
+## 下载
+
+三端安装包在仓库的 [Releases](https://github.com/UbearILie/yueshu-reader/releases) 页面下载：
+
+- `YueShuReader-Desktop-v1.9.4-Setup.exe`：Windows 桌面安装包
+- `YueShuReader-Android-v1.9.4.apk`：Android 安装包
+- `YueShuReader-Web-v1.9.4-portable.zip`：网页便携版，解压后用 Chrome / Edge 打开
 
 ## 目录结构
 
@@ -39,5 +47,5 @@ release 签名配置在 `android/app/build.gradle.kts`，密钥文件 `android/k
 ## 其它
 
 - 预置订阅源只是一组公开的 RSS / Atom 地址，不含账号、密钥或用户行为数据。
-- 发行包（APK / Windows 安装包）走 Release 附件或本地留存，不写入 Git 历史。
+- 发行包（APK / Windows 安装包 / 网页便携包）走 Release 附件或本地留存，不写入 Git 历史。
 - 本仓库仅收录源码与构建配置，不含设计提案、工作日志与内部说明文档。
