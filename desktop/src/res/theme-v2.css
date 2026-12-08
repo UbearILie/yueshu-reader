@@ -575,3 +575,22 @@ body[data-ui="dark"] ::highlight(tts-current) { background-color: rgba(210, 116,
   .fp-latest { grid-template-columns: 1fr; }
   #view-shelf, #view-discover { padding: 28px 26px 60px; }
 }
+
+/* ==========================================================================
+   劝学勋章（v2.0.0）：沿用毛玻璃卡片语言，锁定态降饱和
+   ========================================================================== */
+.badge-grid { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+.badge-track-title { font-size: 12px; font-weight: 600; color: var(--ui-muted); margin: 4px 0 2px; }
+.badge-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.badge-cell {
+  border-radius: 12px; padding: 12px 6px; text-align: center;
+  background: var(--glass-float); border: 1px solid var(--glass-stroke-in);
+  box-shadow: var(--glass-shadow-sm); display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.badge-cell.locked { filter: grayscale(1); opacity: .48; }
+.badge-medal { font-size: 26px; line-height: 1; color: var(--ui-accent); }
+.badge-cell.locked .badge-medal { color: var(--ui-muted); }
+.badge-name { font-size: 13px; font-weight: 600; }
+.badge-cond { font-size: 10px; color: var(--ui-muted); line-height: 1.3; }
+.badge-slogan { margin-top: 18px; text-align: center; font-size: 12px; color: var(--ui-muted); opacity: .8; }
+@media (max-width: 720px) { .badge-row { grid-template-columns: repeat(3, 1fr); } }

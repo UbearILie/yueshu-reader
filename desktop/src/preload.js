@@ -36,6 +36,9 @@ contextBridge.exposeInMainWorld('__electron', {
   trayStatus: () => ipcRenderer.invoke('api:tray:status'),
   onTraySetting: (cb) => ipcRenderer.on('tray-setting', (e, data) => cb(data)),
   onMenu: (cb) => ipcRenderer.on('menu-action', (e, action) => cb(action)),
+  // 劝学 / 勋章通知
+  notify: (opts) => ipcRenderer.invoke('api:notify', opts),
+  onNotifyClick: (cb) => ipcRenderer.on('notify-click', (e, type) => cb(type)),
   onDownloadProgress: (cb) => ipcRenderer.on('download-progress', (e, p) => cb(p)),
   // 语音朗读
   ttsVoices: () => ipcRenderer.invoke('api:tts:voices'),

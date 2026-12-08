@@ -51,10 +51,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.os.Build
 import com.latiao.reader.ReaderApplication
 import com.latiao.reader.ui.theme.isDarkBg
 import com.latiao.reader.ui.theme.label
 import com.latiao.reader.ui.theme.paletteOf
+import com.latiao.reader.util.MotivationManager
+import com.latiao.reader.util.NotificationHelper
 import com.latiao.reader.util.PageMode
 import com.latiao.reader.util.ReaderBg
 import com.latiao.reader.util.ReaderFont
@@ -69,7 +75,13 @@ import kotlinx.coroutines.launch
 fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
     val prefs by settings.prefs.collectAsState(initial = ReaderPrefs())
     val scope = rememberCoroutineScope()
-    val app = LocalContext.current.applicationContext as ReaderApplication
+    val context = LocalContext.current
+    val app = context.applicationContext as ReaderApplication
+
+    // 劝学提醒需要通知权限（Android 13+），开启时申请一次，拒绝则静默不推
+    val notifPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* 拒绝也能正常读书，只是不推送 */ }
 
     var fontSize by remember(prefs.fontSize) { mutableFloatStateOf(prefs.fontSize) }
     var lineSpacing by remember(prefs.lineSpacing) { mutableFloatStateOf(prefs.lineSpacing) }
@@ -408,6 +420,37 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(8.dp))
+
+            // ---- 劝学提醒与勋章 ----
+            Text("劝学提醒与勋章", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "超过 12 小时没读书，白天送你一句诗",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("劝学提醒", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "只在 8:00–22:00 提醒，每天最多一条；看 RSS 不计入",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = prefs.motivationEnabled,
+                    onCheckedChange = { on ->
+                        scope.launch { settings.setMotivationEnabled(on) }
+                        MotivationManager.onEnabledChanged(on)
+                        if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !NotificationHelper.enabled(context)
+                        ) {
+                            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                )
+            }
+            Spacer(Modifier.height(4.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

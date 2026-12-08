@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,6 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -27,6 +31,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.latiao.reader.ReaderApplication
+import com.latiao.reader.ui.badges.BadgeScreen
 import com.latiao.reader.ui.bookmark.BookmarkScreen
 import com.latiao.reader.ui.note.NoteScreen
 import com.latiao.reader.ui.rss.RssArticleScreen
@@ -42,7 +47,9 @@ import com.latiao.reader.ui.shelf.ShelfViewModel
 import com.latiao.reader.ui.theme.LocalMetroColors
 import com.latiao.reader.ui.theme.MetroBottomBar
 import com.latiao.reader.ui.theme.MetroTab
+import com.latiao.reader.util.MotivationManager
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * 导航骨架（v1.8.0 Metro 单手操作改版）：
@@ -111,6 +118,30 @@ fun AppNav() {
         }
     }
 
+    // 勋章通知点进来 → 打开勋章页
+    LaunchedEffect(Unit) {
+        app.badgeOpenRequests.collect { v ->
+            if (v > 0) {
+                app.consumeBadgeRequest()
+                navController.navigate(Route.BADGES)
+            }
+        }
+    }
+
+    // 回前台可靠补发劝学通知（覆盖国产 ROM 杀后台导致闹钟不触发）
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    MotivationManager.maybeNudge()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     Column(modifier = Modifier.fillMaxSize().background(metro.background)) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             NavHost(navController = navController, startDestination = Route.SHELF) {
@@ -120,7 +151,8 @@ fun AppNav() {
                     ShelfScreen(
                         vm = vm,
                         onOpenBook = { book -> navController.navigate(Route.reader(book.id)) },
-                        onOpenSettings = { showSettings = true }
+                        onOpenSettings = { showSettings = true },
+                        onOpenBadges = { navController.navigate(Route.BADGES) }
                     )
                 }
 
@@ -153,6 +185,10 @@ fun AppNav() {
                         factory = RssArticleViewModelFactory(app, articleId)
                     )
                     RssArticleScreen(vm = vm, onBack = { navController.popBackStack() })
+                }
+
+                composable(Route.BADGES) {
+                    BadgeScreen(onBack = { navController.popBackStack() })
                 }
 
                 composable(

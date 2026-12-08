@@ -138,6 +138,7 @@
     $('#setAutoOpen').checked = !!s.autoOpenLast;
     if ($('#setAutostart')) $('#setAutostart').checked = s.autostart !== false;
     if ($('#setMinimizeTray')) $('#setMinimizeTray').checked = s.minimizeToTray !== false;
+    if ($('#setMotivation')) $('#setMotivation').checked = s.motivationEnabled !== false;
     $$('#setTheme button').forEach(b => b.classList.toggle('on', b.dataset.v === s.theme));
     $$('#setBg button').forEach(b => b.classList.toggle('on', b.dataset.v === s.readerBg));
     $('#view-shelf').classList.toggle('list', s.view === 'list');
@@ -212,6 +213,10 @@
     if (view && view !== v && (view === 'reader' || view === 'rss')) {
       try { if (window.TTSUI) window.TTSUI.stopReadAloud(); } catch (e) { /* ignore */ }
     }
+    // 劝学：离开阅读页结算本次会话；仅读书计时，切到 RSS/书架不算
+    if (view === 'reader' && v !== 'reader') {
+      try { if (window.Motivation) window.Motivation.sessionEnd(); } catch (e) {}
+    }
     view = v;
     document.body.dataset.view = v;
     $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
@@ -281,6 +286,43 @@
     const img = card.querySelector('[data-cover]');
     if (img) img.src = b.cover || Parsers.generateCover(b.title, b.author, b.type);
     card.onclick = () => openBook(b.id);
+  }
+
+  // ================================================================ 勋章
+  const TRACK_LABEL = { time: '阅读时长', books: '读完本数', pages: '读完页数' };
+  function fmtBadgeThreshold(b) {
+    if (b.track === 'time') {
+      const h = b.threshold / 3600000;
+      return h >= 1000 ? '累计读书 1000 小时' : '累计读书 ' + h + ' 小时';
+    }
+    return b.desc;
+  }
+  function openBadges() {
+    if (!window.Motivation) return;
+    const d = window.Motivation.data || window.Motivation.load();
+    const seen = Array.isArray(d.seenBadges) ? d.seenBadges : [];
+    const unlocked = window.Motivation.BADGES.filter(b => seen.indexOf(b.id) >= 0).length;
+    $('#badgeSummary').textContent = '已解锁 ' + unlocked + ' / ' + window.Motivation.BADGES.length +
+      ' · 累计阅读 ' + Math.round((d.totalReadMs || 0) / 3600000) + ' 小时 · 读完 ' +
+      (d.finishedBooks || 0) + ' 本 / ' + (d.finishedPages || 0) + ' 页';
+    const grid = $('#badgeGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    ['time', 'books', 'pages'].forEach(track => {
+      const head = el('div', 'badge-track-title', TRACK_LABEL[track]);
+      grid.appendChild(head);
+      const row = el('div', 'badge-row');
+      window.Motivation.BADGES.filter(b => b.track === track).forEach(b => {
+        const got = seen.indexOf(b.id) >= 0;
+        const cell = el('div', 'badge-cell' + (got ? ' got' : ' locked'));
+        cell.appendChild(el('div', 'badge-medal', got ? '★' : '☆'));
+        cell.appendChild(el('div', 'badge-name', b.name));
+        cell.appendChild(el('div', 'badge-cond', got ? b.desc : fmtBadgeThreshold(b)));
+        row.appendChild(cell);
+      });
+      grid.appendChild(row);
+    });
+    openDlg('dlgBadges');
   }
 
   function showCardMenu(e, b) {
@@ -377,6 +419,8 @@
       updateProgressUI();
       busy(false);
       $('#readerScroll').focus();
+      // 劝学：本次读书会话开始（RSS 不接入此处）
+      try { if (window.Motivation) window.Motivation.sessionStart(); } catch (e) {}
     } catch (e) {
       console.error(e);
       busy(false);
@@ -385,6 +429,8 @@
   }
 
   function releaseCurrent() {
+    // 劝学：离开阅读页先结算会话（满 1 分钟才计入）
+    try { if (window.Motivation) window.Motivation.sessionEnd(); } catch (e) {}
     if (!cur) return;
     if (cur.observer) { cur.observer.disconnect(); cur.observer = null; }
     Parsers.release(cur.parsed);
@@ -648,14 +694,25 @@
 
   function saveProgress() {
     if (!cur) return;
+    const before = Math.max(0, Math.min(1, (cur.book.progress && cur.book.progress.ratio) || 0));
+    const ratio = currentRatio();
     const p = {
       chapterIndex: currentChapterIndex(),
       blockIndex: 0,
-      ratio: currentRatio(),
+      ratio: ratio,
       scrollTop: scroller().scrollTop,
       page: cur.parsed.type === 'pdf' ? pdfCurrentPage() : 0
     };
     Store.updateBook(cur.book.id, { progress: p, lastRead: Date.now() });
+    cur.book.progress = p;
+    // 劝学：首次读到 99.9% 记一次「读完」，页数 EPUB 按章节估算、PDF/TXT 用真实页码
+    if (before < 0.999 && ratio >= 0.999 && window.Motivation) {
+      try {
+        const estPages = cur.parsed.type === 'pdf' ? (cur.pdf ? cur.pdf.pageCount : 0)
+          : Math.max(1, (cur.parsed.chapters || []).length * 12);
+        window.Motivation.noteBookFinished(estPages);
+      } catch (e) {}
+    }
   }
 
   function onScroll() {
@@ -1210,6 +1267,7 @@
     // 书架
     $('#btnImport').onclick = importBooks;
     $('#btnImportBig').onclick = importBooks;
+    if ($('#btnBadges')) $('#btnBadges').onclick = openBadges;
     $('#shelfSearch').oninput = renderShelf;
     $('#btnViewToggle').onclick = () => {
       const s = Store.settings();
@@ -1282,6 +1340,10 @@
         Store.setSetting('minimizeToTray', e.target.checked); syncTray();
         toast(e.target.checked ? '关闭窗口将驻留托盘' : '关闭窗口将退出应用');
       };
+      if ($('#setMotivation')) $('#setMotivation').onchange = (e) => {
+        Store.setSetting('motivationEnabled', e.target.checked);
+        toast(e.target.checked ? '已开启劝学提醒' : '已关闭劝学提醒');
+      };
       // 托盘菜单里改的设置反向同步到设置面板
       ReaderAPI.onTraySetting((data) => {
         if (!data || !data.key) return;
@@ -1289,7 +1351,8 @@
         applySettings();
       });
     } else {
-      ['sepDesktop', 'rowAutostart', 'rowMinimizeTray', 'hintDesktop'].forEach(id => {
+      ['sepDesktop', 'rowAutostart', 'rowMinimizeTray', 'hintDesktop',
+       'sepMotivation', 'rowMotivation', 'hintMotivation', 'btnBadges'].forEach(id => {
         const n = document.getElementById(id); if (n) n.remove();
       });
     }
@@ -1675,6 +1738,23 @@
     });
   }
 
+  function startMotivation() {
+    if (!window.Motivation || !ReaderAPI.isElectron) return;
+    window.Motivation.init();
+    window.Motivation.start({
+      getEnabled: () => Store.settings().motivationEnabled !== false,
+      notify: (opts) => { try { ReaderAPI.notify(opts); } catch (e) {} },
+      onLog: (msg) => { try { console.log('[阅书] 劝学 ' + msg); } catch (e) {} }
+    });
+    // 点击系统通知 → 切到书架（勋章通知则打开勋章页）
+    try {
+      ReaderAPI.onNotifyClick((type) => {
+        if (type === 'badge') openBadges();
+        else switchView('shelf');
+      });
+    } catch (e) {}
+  }
+
   function fillCategorySelect(sel, selected) {
     if (!sel) return;
     const opts = ['未分类'].concat(Store.categories());
@@ -1887,10 +1967,12 @@
       }
       // 自动刷新上次阅读无需阻塞首屏，放在首帧之后异步进行
       startAutoRefresh();
+      startMotivation();
       // 暴露给自动化冒烟测试
       window.__reader = {
         openBook, importFiles, switchView, openRssArticle, localizeImage, toast,
-        Store, Parsers, Opds, AutoRefresh: window.AutoRefresh, get cur() { return cur; }
+        Store, Parsers, Opds, AutoRefresh: window.AutoRefresh, Motivation: window.Motivation,
+        openBadges, get cur() { return cur; }
       };
       if (opened) await opened;
     } catch (e) {

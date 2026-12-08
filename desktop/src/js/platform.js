@@ -312,7 +312,11 @@
     ttsCacheInfo() { if (isElectron) return E.ttsCacheInfo(); return Promise.resolve({ count: 0, bytes: 0 }); },
 
     onMenu(cb) { if (isElectron) E.onMenu(cb); },
-    onDownloadProgress(cb) { if (isElectron) E.onDownloadProgress(cb); }
+    onDownloadProgress(cb) { if (isElectron) E.onDownloadProgress(cb); },
+
+    // 劝学 / 勋章通知：Electron 走主进程原生通知；浏览器模式降级为应用内 toast（由 app.js 处理）
+    notify(opts) { if (isElectron && E.notify) return E.notify(opts); return Promise.resolve(false); },
+    onNotifyClick(cb) { if (isElectron && E.onNotifyClick) E.onNotifyClick(cb); }
   };
 
   global.ReaderAPI = ReaderAPI;

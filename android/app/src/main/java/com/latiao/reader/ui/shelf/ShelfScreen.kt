@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -73,7 +74,8 @@ import com.latiao.reader.ui.theme.MetroSquareButton
 fun ShelfScreen(
     vm: ShelfViewModel,
     onOpenBook: (Book) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenBadges: () -> Unit = {}
 ) {
     val books by vm.books.collectAsState()
     val c = LocalMetroColors.current
@@ -175,6 +177,36 @@ fun ShelfScreen(
                     }
                 }
             }
+
+            // 勋章入口：Metro 硬缝 + 强调色方块，点击进入勋章墙
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.surface)
+                    .bouncyClickable(onClick = onOpenBadges)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(28.dp).background(c.accent),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    androidx.compose.material3.Icon(
+                        Icons.Default.Star, contentDescription = null,
+                        tint = c.onAccent, modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("我的勋章", color = c.text, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text(
+                        "阅读里程都记在这儿",
+                        color = c.muted, fontSize = 11.sp
+                    )
+                }
+                Text("›", color = c.muted, fontSize = 22.sp)
+            }
+            Spacer(Modifier.height(8.dp))
 
             // 固定在底栏正上方：最近阅读，整行可点，单手直达
             if (lastRead != null && !vm.importState.running) {

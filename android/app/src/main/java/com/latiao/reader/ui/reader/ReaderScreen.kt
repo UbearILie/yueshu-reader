@@ -107,6 +107,7 @@ import com.latiao.reader.ui.settings.fontFamilyOf
 import com.latiao.reader.ui.theme.ReaderPalette
 import com.latiao.reader.ui.theme.paletteOf
 import com.latiao.reader.ui.toc.TocSheet
+import com.latiao.reader.util.MotivationManager
 import com.latiao.reader.util.PageMode
 import com.latiao.reader.util.ReaderPrefs
 import kotlinx.coroutines.flow.collectLatest
@@ -365,6 +366,37 @@ fun ReaderScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             vm.flush()
+        }
+    }
+
+    // 劝学：阅读会话计时（只累计前台阅读时间，满 60 秒才算有效阅读）。
+    // RSS 文章页不走本组件，天然不计入。
+    DisposableEffect(lifecycleOwner) {
+        var resumeAt = System.currentTimeMillis()
+        var accumulated = 0L
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> resumeAt = System.currentTimeMillis()
+                Lifecycle.Event.ON_PAUSE -> if (resumeAt > 0) {
+                    accumulated += System.currentTimeMillis() - resumeAt
+                    resumeAt = 0L
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    if (resumeAt > 0) {
+                        accumulated += System.currentTimeMillis() - resumeAt
+                        resumeAt = 0L
+                    }
+                    MotivationManager.commitSession(accumulated)
+                    accumulated = 0L
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            if (resumeAt > 0) accumulated += System.currentTimeMillis() - resumeAt
+            MotivationManager.commitSession(accumulated)
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 

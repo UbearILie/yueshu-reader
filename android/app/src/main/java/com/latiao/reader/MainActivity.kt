@@ -108,6 +108,9 @@ class MainActivity : ComponentActivity() {
         if (bookId > 0) {
             (application as ReaderApplication).requestOpenBook(bookId)
         }
+        if (intent?.getStringExtra(NotificationHelper.EXTRA_NOTIFICATION_TYPE) == "badge") {
+            (application as ReaderApplication).requestOpenBadges()
+        }
         val action = intent?.action
         val uri = intent?.data ?: intent?.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         if (uri != null && (action == Intent.ACTION_VIEW || action == Intent.ACTION_SEND)) {

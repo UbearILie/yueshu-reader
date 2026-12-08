@@ -10,6 +10,7 @@ import com.latiao.reader.data.rss.RssImageStore
 import com.latiao.reader.data.rss.RssRepository
 import com.latiao.reader.data.rss.TranslationRepository
 import com.latiao.reader.data.tts.TtsPlayer
+import com.latiao.reader.util.MotivationManager
 import com.latiao.reader.util.ReaderSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +61,10 @@ class ReaderApplication : Application() {
     private val _openRequests = kotlinx.coroutines.flow.MutableStateFlow(-1L)
     val openRequests: kotlinx.coroutines.flow.StateFlow<Long> = _openRequests
 
+    /** 勋章通知点进来要打开勋章页；-1 表示没有 */
+    private val _badgeOpenRequests = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val badgeOpenRequests: kotlinx.coroutines.flow.StateFlow<Int> = _badgeOpenRequests
+
     fun requestOpenBook(id: Long) {
         _openRequests.value = id
     }
@@ -67,6 +72,9 @@ class ReaderApplication : Application() {
     fun consumeOpenRequest() {
         _openRequests.value = -1L
     }
+
+    fun requestOpenBadges() { _badgeOpenRequests.value = 1 }
+    fun consumeBadgeRequest() { _badgeOpenRequests.value = 0 }
 
     override fun onCreate() {
         super.onCreate()
@@ -84,6 +92,7 @@ class ReaderApplication : Application() {
         rss = RssRepository(rssDb, rssCatalog, rssImages)
         translator = TranslationRepository(rssDb)
         tts = TtsPlayer(this)
+        MotivationManager.init(this)
 
         // 首次启动的默认值注入：全部幂等，且不触碰用户已有数据。
         // 放在后台协程里，不阻塞首帧；分类与默认源只补缺失项。

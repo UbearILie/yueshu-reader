@@ -6,7 +6,7 @@
  * 2. 渲染层只认 window.ReaderAPI 这一层抽象，浏览器里也能跑（便于自动化冒烟测试）。
  * 3. 网络请求走主进程代理，绕开渲染进程的 CORS 限制，OPDS 书源 / 下载都稳。
  */
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, protocol, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, protocol, Tray, nativeImage, Notification } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -381,6 +381,25 @@ function requestRaw(urlStr, opts, onProgress, sender) {
 function registerIpc() {
   ipcMain.handle('api:state:load', () => readJson(statePath, null));
   ipcMain.handle('api:state:save', (e, obj) => { writeJson(statePath, obj); return true; });
+
+  // 劝学 / 勋章系统通知：主进程用 Electron 原生 Notification，托盘静默时也能弹。
+  // 点击通知 → 显示并聚焦窗口，再让渲染层切到书架。
+  ipcMain.handle('api:notify', (e, opts) => {
+    try {
+      if (!Notification.isSupported()) return false;
+      const n = new Notification({
+        title: (opts && opts.title) || '阅书 Reader',
+        body: (opts && opts.body) || '',
+        silent: false
+      });
+      n.on('click', () => {
+        showWindow();
+        if (win && !win.isDestroyed()) win.webContents.send('notify-click', (opts && opts.type) || 'nudge');
+      });
+      n.show();
+      return true;
+    } catch (err) { return false; }
+  });
 
   ipcMain.handle('api:pick-files', async () => {
     const r = await dialog.showOpenDialog(win, {

@@ -108,6 +108,7 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
       <button data-page-node-id="LGeA2knd8waa9YqMPi1RHa" class="btn ghost" id="btnViewToggle" title="切换网格 / 列表"><svg class="ico sm"><use href="#i-grid" id="viewToggleIcon"/></svg></button>
       <button data-page-node-id="OCnAzLH2WPpR4oMuYG4uok" class="btn primary" id="btnImport"><svg class="ico sm"><use href="#i-import"/></svg><span class="lbl">导入书籍</span> <kbd data-page-node-id="OPxm4LKsLQD7MfijBOwZH3">Ctrl+O</kbd></button>
       <button data-page-node-id="3AX7SAZkHUm8iJeaTNztOZ" class="btn" id="btnDiscoverShortcut"><svg class="ico sm"><use href="#i-discover"/></svg><span class="lbl">逛书库</span></button>
+      <button class="btn" id="btnBadges" title="我的勋章"><svg class="ico sm"><use href="#i-book"/></svg><span class="lbl">我的勋章</span></button>
     </div>
   </div>
   <!-- 继续阅读：首屏第一对象，点击直接回到上次的句子 -->
@@ -329,6 +330,9 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
       <div class="setting-row" id="rssRefreshTimesRow"><label>每天刷新时间点</label><input id="setRssTimes" type="text" placeholder="08:00,20:00" style="flex:1"></div>
       <p class="hint-text" id="rssRefreshTimesHint">用 24 小时制，逗号分隔，最多 8 个；错过的时间会在下次打开时补上。</p>
       <p class="hint-text" id="rssRefreshLast">—</p>
+      <div class="setting-sep" id="sepMotivation">劝学提醒与勋章</div>
+      <div class="setting-row" id="rowMotivation"><label>劝学提醒</label><label class="switch"><input id="setMotivation" type="checkbox"><span>超过 12 小时没读书时，白天提醒一句</span></label></div>
+      <p class="hint-text" id="hintMotivation">只在 8:00–22:00 提醒，每天最多一条；看 RSS 不计入阅读。勋章按阅读时长、读完本数、页数累计，可在书架「我的勋章」查看。仅统计读书，不上传任何数据。</p>
       <div class="setting-sep">键盘</div>
       <p class="hint-text">Ctrl+K 打开命令面板，可以搜索并到达全部功能；Ctrl+1 / 2 / 3 切换书架 / 书库 / RSS；F9 进入专注阅读（再按一次退出）。</p>
     </div>
@@ -448,6 +452,15 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
   <div data-page-node-id="nnRS6BaocPz3yxnUzkVup3" class="dlg-body"><div data-page-node-id="BflQadmeGo8do6SSgwy1Ec" id="helpBody"></div></div>
 </div>
 
+<div class="dialog wide" hidden id="dlgBadges">
+  <div class="dlg-head"><strong>我的勋章</strong><button class="tb sq" data-close>×</button></div>
+  <div class="dlg-body">
+    <p class="hint-text" id="badgeSummary">—</p>
+    <div id="badgeGrid" class="badge-grid"></div>
+    <p class="badge-slogan">我们也不知道勋章能用来干啥……先收着吧。</p>
+  </div>
+</div>
+
 <div data-page-node-id="FFzZUMkOTzWuHyVjYAqU21" class="dialog small" hidden id="dlgConfirm">
   <div data-page-node-id="9nNhuQhCd4pxlNkP0Y8oGm" class="dlg-head"><strong data-page-node-id="lvzcUxzvPFpwjNk9Ko5e78" id="confirmTitle"><!--pnid:9JPoD2fP0zOlbvcRgReqJU-->确认</strong></div>
   <div data-page-node-id="UOfbA1UJSJ7n27UbCmMb4m" class="dlg-body"><p data-page-node-id="peMqEQ9IVUXXzd35dU1BLM" id="confirmText"></p></div>
@@ -498,6 +511,8 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
 <script src="js/tts/voices.js"></script>
 <script src="js/tts/reader.js"></script>
 <script src="js/tts/ui.js"></script>
+<script src="js/poems.js"></script>
+<script src="js/motivation.js"></script>
 <script data-page-node-id="HvznfBF4BGuOysaODR7G6K" src="js/app.js"></script>
 <script src="js/frontpage.js"></script>
 <script src="js/shell.js"></script>

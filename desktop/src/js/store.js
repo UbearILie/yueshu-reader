@@ -41,7 +41,8 @@
     rssRefreshMode: 'manual',       // manual | onopen | scheduled
     rssRefreshHours: 6,             // onopen：距上次刷新多少小时才补刷（1..72）
     rssRefreshTimes: ['08:00', '20:00'], // scheduled：时间点（HH:mm，最多 8 个）
-    rssAutoLastAt: 0                // 上次成功自动刷新时间戳（毫秒）
+    rssAutoLastAt: 0,               // 上次成功自动刷新时间戳（毫秒）
+    motivationEnabled: true         // 劝学提醒（距上次读书12h后白天推送一句诗）
   };
 
   const DEFAULT_SOURCES = [{

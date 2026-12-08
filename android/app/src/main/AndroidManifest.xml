@@ -47,6 +47,11 @@
                 <data android:pathPattern=".*\\.md" />
             </intent-filter>
         </activity>
+
+        <!-- 劝学提醒：不精确闹钟触发的判定接收器（仅本应用可发） -->
+        <receiver
+            android:name=".util.MotivationReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

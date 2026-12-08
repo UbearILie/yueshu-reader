@@ -77,7 +77,11 @@ data class ReaderPrefs(
     /** scheduled 模式：时间点 CSV（HH:mm，逗号分隔，最多 8 个），如 "08:00,20:00" */
     val rssRefreshTimes: String = "08:00,20:00",
     /** 上次成功自动刷新的时间戳（毫秒），运行时数据 */
-    val rssAutoLastAt: Long = 0L
+    val rssAutoLastAt: Long = 0L,
+
+    // ---- 劝学激励 ----
+    /** 劝学提醒开关：距上次读书 12h 后白天推送一句诗；勋章统计始终进行 */
+    val motivationEnabled: Boolean = true
 ) {
     fun toTranslateConfig() = TranslateConfig(
         enabled = translateEnabled,
@@ -119,6 +123,7 @@ class ReaderSettings(private val context: Context) {
         val RSS_REFRESH_HOURS = intPreferencesKey("rss_refresh_hours")
         val RSS_REFRESH_TIMES = stringPreferencesKey("rss_refresh_times")
         val RSS_AUTO_LAST_AT = longPreferencesKey("rss_auto_last_at")
+        val MOTIVATION_ENABLED = booleanPreferencesKey("motivation_enabled")
     }
 
     val prefs: Flow<ReaderPrefs> = context.settingsDataStore.data.map { p ->
@@ -148,7 +153,8 @@ class ReaderSettings(private val context: Context) {
             rssRefreshMode = p[Keys.RSS_REFRESH_MODE] ?: "manual",
             rssRefreshHours = p[Keys.RSS_REFRESH_HOURS] ?: 6,
             rssRefreshTimes = p[Keys.RSS_REFRESH_TIMES] ?: "08:00,20:00",
-            rssAutoLastAt = p[Keys.RSS_AUTO_LAST_AT] ?: 0L
+            rssAutoLastAt = p[Keys.RSS_AUTO_LAST_AT] ?: 0L,
+            motivationEnabled = p[Keys.MOTIVATION_ENABLED] ?: true
         )
     }
 
@@ -183,6 +189,8 @@ class ReaderSettings(private val context: Context) {
     suspend fun setRssRefreshHours(v: Int) = edit { it[Keys.RSS_REFRESH_HOURS] = v.coerceIn(1, 72) }
     suspend fun setRssRefreshTimes(v: String) = edit { it[Keys.RSS_REFRESH_TIMES] = v }
     suspend fun setRssAutoLastAt(v: Long) = edit { it[Keys.RSS_AUTO_LAST_AT] = v }
+
+    suspend fun setMotivationEnabled(v: Boolean) = edit { it[Keys.MOTIVATION_ENABLED] = v }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
         context.settingsDataStore.edit { block(it) }

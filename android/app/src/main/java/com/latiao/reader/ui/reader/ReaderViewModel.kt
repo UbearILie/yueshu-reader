@@ -19,6 +19,7 @@ import com.latiao.reader.model.BookType
 import com.latiao.reader.model.ChapterContent
 import com.latiao.reader.model.Locator
 import com.latiao.reader.model.TocEntry
+import com.latiao.reader.util.MotivationManager
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -125,6 +126,19 @@ class ReaderViewModel(
     private val revision = AtomicLong(0L)
     private val persistMutex = Mutex()
     @Volatile private var lastPersistedRevision = -1L
+    /** 本次打开是否已记过「读完一本」，防止滚动到第 100% 后反复计数 */
+    private var finishNotified = false
+
+    /** 劝学：进度首次到达末尾时记一本 + 页数（EPUB/TXT 按章节估算，PDF 用真实页码） */
+    private fun noteFinishedIfNeeded(ratio: Float) {
+        if (finishNotified || ratio < 0.999f) return
+        finishNotified = true
+        val pages = when (book?.type) {
+            BookType.PDF -> current.pageIndex.coerceAtLeast(1)
+            else -> (uiState.chapterCount.coerceAtLeast(1) * 12)
+        }
+        MotivationManager.onBookFinished(pages)
+    }
 
     val isRestored: Boolean get() = restored
 
@@ -482,6 +496,7 @@ class ReaderViewModel(
             ratio = ratio
         )
         markDirty()
+        noteFinishedIfNeeded(ratio)
         if (item.chapterIndex != uiState.chapter?.index) {
             uiState = uiState.copy(chapter = loaded[item.chapterIndex], chapterTitle = item.chapterTitle)
         }
@@ -497,6 +512,7 @@ class ReaderViewModel(
         if (!hydrated || !restored) return
         current = Locator(chapterIndex, blockIndex, pageIndex, chapterTitle, ratio)
         markDirty()
+        noteFinishedIfNeeded(ratio)
     }
 
     /** 主动跳转本身就是最终定位，取消尚未完成的启动还原 */

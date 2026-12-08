@@ -8,6 +8,7 @@ object Route {
     const val NOTES = "notes/{bookId}"
     const val RSS = "rss"
     const val RSS_ARTICLE = "rss_article/{articleId}"
+    const val BADGES = "badges"
 
     fun reader(bookId: Long) = "reader/$bookId"
     fun bookmarks(bookId: Long) = "bookmarks/$bookId"

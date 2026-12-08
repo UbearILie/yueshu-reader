@@ -4,19 +4,19 @@
 
 | 端 | 技术栈 | 目录 | 当前版本 |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v1.9.4 |
-| Windows 桌面 | Electron + 原生 JS | `desktop/` | v1.9.4 |
-| 网页便携版 | 同上，独立分支 | `web/` | v1.9.4 |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v2.0.0 |
+| Windows 桌面 | Electron + 原生 JS | `desktop/` | v2.0.0 |
+| 网页便携版 | 同上，独立分支 | `web/` | v1.9.4（停止开发） |
 
-支持 EPUB（自研解析）、PDF、TXT、MD；书架 / 书签 / 笔记 / 目录、六档阅读背景、RSS 订阅与分类（手动 / 打开补刷 / 每天定时）、AI 翻译、语音朗读。
+支持 EPUB（自研解析）、PDF、TXT、MD；书架 / 书签 / 笔记 / 目录、六档阅读背景、RSS 订阅与分类（手动 / 打开补刷 / 每天定时）、AI 翻译、语音朗读、劝学提醒与阅读勋章。
 
 ## 下载
 
 三端安装包在仓库的 [Releases](https://github.com/UbearILie/yueshu-reader/releases) 页面下载：
 
-- `YueShuReader-Desktop-v1.9.4-Setup.exe`：Windows 桌面安装包
-- `YueShuReader-Android-v1.9.4.apk`：Android 安装包
-- `YueShuReader-Web-v1.9.4-portable.zip`：网页便携版，解压后用 Chrome / Edge 打开
+- `YueShuReader-Desktop-v2.0.0-Setup.exe`：Windows 桌面安装包
+- `YueShuReader-Android-v2.0.0.apk`：Android 安装包
+- `YueShuReader-Web-v1.9.4-portable.zip`：网页便携版（已停止开发），解压后用 Chrome / Edge 打开
 
 ## 目录结构
 
