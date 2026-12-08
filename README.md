@@ -5,8 +5,11 @@
 | 端 | 技术栈 | 目录 | 当前版本 |
 | --- | --- | --- | --- |
 | Android | Kotlin + Jetpack Compose + Room | `android/` | v2.0.0 |
-| Windows 桌面 | Electron + 原生 JS | `desktop/` | v2.0.0 |
+| Windows 桌面（64 位） | Electron + 原生 JS | `desktop/` | v2.0.0 |
+| Windows 桌面（32 位） | 同上，独立安装包 | `desktop/` | v2.0.0（32位） |
 | 网页便携版 | 同上，独立分支 | `web/` | v1.9.4（停止开发） |
+
+两个桌面版共用同一套源码、功能一致，仅运行时架构不同；**独立 AppId 与安装目录，可同时安装、并行更新**。
 
 支持 EPUB（自研解析）、PDF、TXT、MD；书架 / 书签 / 笔记 / 目录、六档阅读背景、RSS 订阅与分类（手动 / 打开补刷 / 每天定时）、AI 翻译、语音朗读、劝学提醒与阅读勋章。
 
@@ -14,9 +17,12 @@
 
 三端安装包在仓库的 [Releases](https://github.com/UbearILie/yueshu-reader/releases) 页面下载：
 
-- `YueShuReader-Desktop-v2.0.0-Setup.exe`：Windows 桌面安装包
+- `YueShuReader-Desktop-v2.0.0-Setup.exe`：Windows 桌面安装包（64 位，推荐）
+- `YueShuReader-Desktop-v2.0.0-Setup-x86.exe`：Windows 桌面安装包（32 位，用于 32 位系统或旧机器；可与 64 位版共存）
 - `YueShuReader-Android-v2.0.0.apk`：Android 安装包
 - `YueShuReader-Web-v1.9.4-portable.zip`：网页便携版（已停止开发），解压后用 Chrome / Edge 打开
+
+> 两个桌面版安装到不同目录（「阅书 Reader」与「阅书 Reader 32位」），互不覆盖，数据各自独立。不确定系统位数时装 32 位版即可，它在 64 位 Windows 上也能正常运行。
 
 ## 目录结构
 
