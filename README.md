@@ -1,5 +1,14 @@
 # 阅书 Reader
 
+| 语言 | 说明 |
+| --- | --- |
+| [简体中文](README.md) | 当前文档 |
+| [English](README_en.md) | English |
+| [Español](README_es.md) | 西班牙语 |
+| [日本語](README_ja.md) | 日语 |
+| [한국어](README_ko.md) | 韩语 |
+| [Français](README_fr.md) | 法语 |
+
 一个本地优先的多格式阅读器，三端同源、各自独立实现：
 
 | 端 | 技术栈 | 目录 | 当前版本 |
@@ -42,9 +51,9 @@ web/       便携版渲染层与启动脚本，保留其独立的 CSP 与注入�
 
 ## 签名与凭据（重要）
 
-release 签名配置在 `android/app/build.gradle.kts`，密钥文件 `android/keystore/reader.jks` **不在仓库内**，由本地维护。当前构建脚本中保留了本地开发用的弱口令，**本仓库是单人私有仓库**；在没有密钥文件的情况下，仅凭口令无法签发可覆盖安装的 APK。
+release 签名配置在 `android/app/build.gradle.kts`。签名密钥 `android/keystore/reader.jks` **不在仓库内**，由本地单独保管；口令也已从构建脚本移出，改为从环境变量或 `android/local.properties` 读取（见 `android/local.properties.example`）。没有密钥文件，仅凭口令无法签发可覆盖安装的 APK。
 
-> 若将来要把仓库转为公开、添加协作者或用于生产分发，**必须先把口令移出构建脚本**（改读 `local.properties` 或环境变量），并重新生成签名密钥。已有 APK 使用同一密钥签名，换密钥会导致用户无法覆盖安装。
+> 要自行构建 release 版，先自备密钥文件，再设置 `READER_STORE_PASSWORD` / `READER_KEY_PASSWORD` 环境变量，或在 `android/local.properties` 里写 `reader.storePassword` / `reader.keyPassword`。已有 APK 使用同一密钥签名，换密钥会导致用户无法覆盖安装。
 
 ## 数据
 
@@ -55,3 +64,7 @@ release 签名配置在 `android/app/build.gradle.kts`，密钥文件 `android/k
 - 预置订阅源只是一组公开的 RSS / Atom 地址，不含账号、密钥或用户行为数据。
 - 发行包（APK / Windows 安装包 / 网页便携包）走 Release 附件或本地留存，不写入 Git 历史。
 - 本仓库仅收录源码与构建配置，不含设计提案、工作日志与内部说明文档。
+
+## 许可
+
+MIT

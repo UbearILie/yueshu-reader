@@ -21,10 +21,20 @@ android {
 
     signingConfigs {
         create("release") {
+            // 签名口令不入库：从环境变量或 android/local.properties 读取。
+            // 仓库已公开，切勿把口令写回脚本；keystore 文件本身也不在仓库内。
+            val localProps = java.util.Properties().apply {
+                val local = rootProject.file("local.properties")
+                if (local.exists()) load(local.inputStream())
+            }
             storeFile = file("../keystore/reader.jks")
-            storePassword = "reader123"
+            storePassword = System.getenv("READER_STORE_PASSWORD")
+                ?: localProps.getProperty("reader.storePassword")
+                ?: error("签名口令未配置：请在 android/local.properties 设置 reader.storePassword，或设置环境变量 READER_STORE_PASSWORD")
             keyAlias = "reader"
-            keyPassword = "reader123"
+            keyPassword = System.getenv("READER_KEY_PASSWORD")
+                ?: localProps.getProperty("reader.keyPassword")
+                ?: error("签名口令未配置：请在 android/local.properties 设置 reader.keyPassword，或设置环境变量 READER_KEY_PASSWORD")
         }
     }
 

@@ -9,3 +9,10 @@
 #
 # 下面这行是模板，用的时候删掉开头的 # 并改成你的真实路径：
 # sdk.dir=C\:\\Users\\<你的用户名>\\AppData\\Local\\Android\\Sdk
+#
+# 发布签名（仓库已公开，口令绝不入库）：两种配置方式任选其一
+#  方式 A —— 环境变量：READER_STORE_PASSWORD / READER_KEY_PASSWORD
+#  方式 B —— 本文件（推荐，已在 .gitignore 排除，不会提交）：
+# reader.storePassword=你的签名口令
+# reader.keyPassword=你的签名口令
+# 签名密钥 android/keystore/reader.jks 需自行保管，不在仓库内。
