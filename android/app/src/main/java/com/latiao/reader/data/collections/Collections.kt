@@ -73,8 +73,11 @@ class CollectionsStore(context: Context) {
         get() = _state.asStateFlow()
 
     init {
-        val loaded = if (sp.getInt(KEY_SEED, 0) >= 1) readState() else migrateLegacy()
-        _state = MutableStateFlow(loaded)
+        // 注意顺序：_state 必须先初始化，再走 migrateLegacy()。
+        // migrateLegacy 末尾会 commit() 写 _state.value，若在初始化表达式里调用会读到未赋值的 _state 直接 NPE（启动闪退）。
+        val seeded = sp.getInt(KEY_SEED, 0) >= 1
+        _state = MutableStateFlow(if (seeded) readState() else CollectionsState())
+        if (!seeded) migrateLegacy()
     }
 
     // ------------------------------------------------------------ 查询

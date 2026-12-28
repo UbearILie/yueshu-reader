@@ -13,7 +13,7 @@ Un lector multipformato que prioriza el uso local, implementado de forma indepen
 
 | Plataforma | Stack | Directorio | Versión |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v3.0.0 |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v3.0.1 |
 | Windows de escritorio (64 bits) | Electron + JS nativo | `desktop/` | v3.0.0 |
 | Windows de escritorio (32 bits) | Igual, instalador aparte | `desktop/` | v3.0.0 (32 bits) |
 | Web portátil | Igual, rama aparte | `web/` | v1.9.4 (ya no se desarrolla) |
@@ -28,7 +28,7 @@ Los instaladores están en la página de [Releases](https://github.com/UbearILie
 
 - `YueShuReader-Desktop-v3.0.0-Setup.exe`: instalador de Windows (64 bits, recomendado)
 - `YueShuReader-Desktop-v3.0.0-Setup-x86.exe`: instalador de Windows (32 bits, para sistemas de 32 bits o equipos antiguos; convive con la versión de 64 bits)
-- `YueShuReader-Android-v3.0.0.apk`: instalador de Android
+- `YueShuReader-Android-v3.0.1.apk`: instalador de Android
 - `YueShuReader-Web-v1.9.4-portable.zip`: versión web portátil (ya no se desarrolla), descomprime y abre con Chrome / Edge
 
 > Las dos versiones de escritorio se instalan en directorios distintos («YueShu Reader» y «YueShu Reader 32位»), no se sobrescriben y mantienen datos separados. Si no sabes la arquitectura de tu sistema, instala la de 32 bits: también funciona en Windows de 64 bits.
