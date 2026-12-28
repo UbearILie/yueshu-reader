@@ -13,9 +13,9 @@ A local-first, multi-format reader implemented independently across three platfo
 
 | Platform | Stack | Directory | Version |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v2.0.0 |
-| Windows Desktop (64-bit) | Electron + native JS | `desktop/` | v2.0.0 |
-| Windows Desktop (32-bit) | Same, separate installer | `desktop/` | v2.0.0 (32-bit) |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v2.0.1 |
+| Windows Desktop (64-bit) | Electron + native JS | `desktop/` | v2.0.1 |
+| Windows Desktop (32-bit) | Same, separate installer | `desktop/` | v2.0.1 (32-bit) |
 | Web portable | Same, separate branch | `web/` | v1.9.4 (no longer developed) |
 
 The two desktop builds share one codebase and have identical features, differing only in runtime architecture; they use **separate AppIds and install directories, so both can be installed and updated in parallel**.
@@ -26,9 +26,9 @@ Supports EPUB (custom parser), PDF, TXT, MD; bookshelf / bookmarks / notes / tab
 
 Installers for all platforms are on the [Releases](https://github.com/UbearILie/yueshu-reader/releases) page:
 
-- `YueShuReader-Desktop-v2.0.0-Setup.exe`: Windows installer (64-bit, recommended)
-- `YueShuReader-Desktop-v2.0.0-Setup-x86.exe`: Windows installer (32-bit, for 32-bit systems or older machines; coexists with the 64-bit build)
-- `YueShuReader-Android-v2.0.0.apk`: Android installer
+- `YueShuReader-Desktop-v2.0.1-Setup.exe`: Windows installer (64-bit, recommended)
+- `YueShuReader-Desktop-v2.0.1-Setup-x86.exe`: Windows installer (32-bit, for 32-bit systems or older machines; coexists with the 64-bit build)
+- `YueShuReader-Android-v2.0.1.apk`: Android installer
 - `YueShuReader-Web-v1.9.4-portable.zip`: web portable build (no longer developed), unzip and open with Chrome / Edge
 
 > The two desktop builds install into different directories ("YueShu Reader" and "YueShu Reader 32-bit"), so they don't overwrite each other and keep data separate. If unsure of your system architecture, install the 32-bit build — it also runs fine on 64-bit Windows.

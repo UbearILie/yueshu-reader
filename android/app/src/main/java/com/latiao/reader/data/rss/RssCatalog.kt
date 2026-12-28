@@ -15,7 +15,8 @@ import org.json.JSONObject
  *   Room 版本变化时备份并删除整个 rss_reader.db，加字段升版本会连带删掉用户已订阅的源、
  *   已读 / 收藏 / 译文。分类信息因此单独存在 SharedPreferences 里，以「feed URL → 分类名」
  *   的映射保存，URL 比自增 id 稳定（删了重加分类还在）。
- * - 内置分类只有展示顺序的约定，不能删除；用户自定义分类可新建 / 重命名 / 删除。
+ * - 内置分类与自定义分类一样可新建 / 重命名 / 删除；删过的分类记入墓碑，
+ *   默认源 seed 不会把它们加回来。
  * - 默认订阅源按 sinceVersion 增量补齐，且用 URL 判重；seed 过一次后不会再补，
  *   用户删掉的默认源不会被强行加回来。老数据只补缺失字段，绝不覆盖用户改动。
  */
@@ -89,7 +90,11 @@ object RssCatalog {
 data class RssCategoryState(
     val custom: List<String> = emptyList(),
     /** key = feed url（trim 后），value = 分类名；缺项或空串表示未分类 */
-    val assignment: Map<String, String> = emptyMap()
+    val assignment: Map<String, String> = emptyMap(),
+    /** 已删除的预置分类（墓碑），防止默认源 seed 把分类加回来 */
+    val removed: List<String> = emptyList(),
+    /** 标为推荐的订阅源 URL 集合，推荐源的文章优先出现在头条 */
+    val recommended: Set<String> = emptySet()
 )
 
 class RssCategoryStore(context: Context) {
@@ -104,10 +109,24 @@ class RssCategoryStore(context: Context) {
         _state = MutableStateFlow(load())
     }
 
-    /** 内置 + 自定义，去重且保持顺序 */
+    /** 预置 + 自定义，去掉已删除的，去重且保持顺序 */
     fun categories(): List<String> {
         val s = _state.value
-        return RssCatalog.BUILTIN + s.custom.filter { it !in RssCatalog.BUILTIN }
+        val gone = s.removed.toHashSet()
+        return (RssCatalog.BUILTIN + s.custom.filter { it !in RssCatalog.BUILTIN })
+            .filter { it !in gone }.distinct()
+    }
+    fun removedCategories(): List<String> = _state.value.removed.toList()
+
+    fun isRecommended(url: String): Boolean = url.trim() in _state.value.recommended
+    fun recommendedUrls(): Set<String> = _state.value.recommended.toSet()
+    fun setRecommended(url: String, on: Boolean) {
+        val u = url.trim()
+        if (u.isEmpty()) return
+        val s = _state.value
+        val next = if (on) s.recommended + u else s.recommended - u
+        if (next == s.recommended) return
+        commit(s.copy(recommended = next))
     }
 
     fun custom(): List<String> = _state.value.custom.toList()
@@ -133,53 +152,72 @@ class RssCategoryStore(context: Context) {
     fun clearFor(url: String) {
         val u = url.trim()
         val s = _state.value
-        if (!s.assignment.containsKey(u)) return
-        commit(s.copy(assignment = s.assignment.toMutableMap().apply { remove(u) }))
+        if (!s.assignment.containsKey(u) && u !in s.recommended) return
+        commit(s.copy(
+            assignment = s.assignment.toMutableMap().apply { remove(u) },
+            recommended = s.recommended - u
+        ))
     }
 
     /**
-     * 只在映射里尚无该 URL 时写入默认分类，不覆盖用户手动改过的归类。
-     * 返回是否发生了写入。
+     * 只在映射里尚无该 URL 时写入默认分类，不覆盖用户手动改过的归类，
+     * 也不复活用户删掉的分类。返回是否发生了写入。
      */
     fun assignIfAbsent(url: String, category: String): Boolean {
         val u = url.trim()
         val s = _state.value
         if (s.assignment.containsKey(u)) return false
-        if (u.isEmpty() || category.isBlank()) return false
+        if (u.isEmpty() || category.isBlank() || category in s.removed) return false
         commit(s.copy(assignment = s.assignment.toMutableMap().apply { put(u, category) }))
         return true
     }
 
-    /** 新建自定义分类；重名 / 空白 / 与内置重名都返回 false */
+    /** 新建分类；重名 / 空白 / 与「未分类」重名返回 false。允许重新启用曾删的预置名 */
     fun addCustom(name: String): Boolean {
         val n = name.trim()
-        if (n.isEmpty() || n == RssCatalog.UNCATEGORIZED || n in RssCatalog.BUILTIN) return false
+        if (n.isEmpty() || n == RssCatalog.UNCATEGORIZED || n in categories()) return false
         val s = _state.value
-        if (n in s.custom) return false
-        commit(s.copy(custom = s.custom + n))
+        commit(s.copy(
+            custom = s.custom + n,
+            removed = s.removed.filter { it != n }
+        ))
         return true
     }
 
-    /** 重命名自定义分类，同时把所有归属该分类的源一起改过去 */
-    fun renameCustom(old: String, new: String): Boolean {
+    /** 重命名任意分类（含预置分类），同时把所有归属该分类的源一起改过去 */
+    fun renameCategory(old: String, new: String): Boolean {
         val o = old.trim(); val n = new.trim()
         val s = _state.value
-        if (o !in s.custom) return false
-        if (n.isEmpty() || n == RssCatalog.UNCATEGORIZED || n in RssCatalog.BUILTIN || (n in s.custom && n != o)) return false
-        val newCustom = s.custom.map { if (it == o) n else it }
+        if (o !in categories()) return false
+        if (n.isEmpty() || n == RssCatalog.UNCATEGORIZED || n in categories()) return false
+        val gone = s.removed.toMutableList()
+        if (o in RssCatalog.BUILTIN && o !in gone) gone.add(o)
+        val newCustom = if (n in RssCatalog.BUILTIN) s.custom.filter { it != o }
+                        else s.custom.map { if (it == o) n else it }.let {
+                            if (n !in it && o in RssCatalog.BUILTIN) it + n else it
+                        }
         val newMap = s.assignment.mapValues { (_, v) -> if (v == o) n else v }
-        commit(s.copy(custom = newCustom, assignment = newMap))
+        commit(s.copy(
+            custom = newCustom,
+            assignment = newMap,
+            removed = gone.filter { it != n }
+        ))
         return true
     }
 
-    /** 删除自定义分类；归属它的订阅源退回未分类，源本身不删 */
-    fun removeCustom(name: String): Boolean {
+    /** 删除任意分类（含预置分类）；归属它的订阅源退回未分类，源本身不删 */
+    fun removeCategory(name: String): Boolean {
         val n = name.trim()
         val s = _state.value
-        if (n !in s.custom) return false
+        if (n !in categories()) return false
         val newMap = s.assignment.toMutableMap()
         for ((k, v) in newMap.toMap()) if (v == n) newMap.remove(k)
-        commit(s.copy(custom = s.custom.filter { it != n }, assignment = newMap))
+        val gone = if (n in s.removed) s.removed else s.removed + n
+        commit(s.copy(
+            custom = s.custom.filter { it != n },
+            assignment = newMap,
+            removed = gone
+        ))
         return true
     }
 
@@ -194,6 +232,8 @@ class RssCategoryStore(context: Context) {
             .putString(KEY_ASSIGN, JSONObject().apply {
                 next.assignment.forEach { (k, v) -> put(k, v) }
             }.toString())
+            .putString(KEY_REMOVED, JSONArray().apply { next.removed.forEach { put(it) } }.toString())
+            .putString(KEY_RECOMMENDED, JSONArray().apply { next.recommended.forEach { put(it) } }.toString())
             .apply()
     }
 
@@ -208,12 +248,22 @@ class RssCategoryStore(context: Context) {
             obj.keys().forEachRemaining { k -> m[k] = obj.optString(k, "") }
             m
         } catch (_: Exception) { emptyMap() }
-        return RssCategoryState(custom, assign)
+        val removed = try {
+            val arr = JSONArray(sp.getString(KEY_REMOVED, "[]").orEmpty())
+            List(arr.length()) { arr.getString(it) }.distinct().filter { it.isNotBlank() }
+        } catch (_: Exception) { emptyList() }
+        val recommended = try {
+            val arr = JSONArray(sp.getString(KEY_RECOMMENDED, "[]").orEmpty())
+            List(arr.length()) { arr.getString(it) }.filter { it.isNotBlank() }.toHashSet()
+        } catch (_: Exception) { emptySet() }
+        return RssCategoryState(custom, assign, removed, recommended)
     }
 
     private companion object {
         const val KEY_CUSTOM = "custom"
         const val KEY_ASSIGN = "assignment"
+        const val KEY_REMOVED = "removed"
+        const val KEY_RECOMMENDED = "recommended"
         const val KEY_DEFAULTS_VERSION = "defaults_version"
     }
 }

@@ -102,6 +102,7 @@ fun RssListScreen(
     val selected by vm.selectedFeedId.collectAsState()
     val categories by vm.categories.collectAsState()
     val selectedCategory by vm.selectedCategory.collectAsState()
+    val recommendedOnly by vm.recommendedOnly.collectAsState()
     val ui by vm.ui.collectAsState()
     val c = LocalMetroColors.current
     val snackbar = remember { SnackbarHostState() }
@@ -166,7 +167,10 @@ fun RssListScreen(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MetroChip("全部", selectedCategory == null) { vm.selectCategory(null) }
+                MetroChip("全部", selectedCategory == null && !recommendedOnly) {
+                    vm.selectCategory(null); vm.selectFeed(0L)
+                }
+                MetroChip("★ 推荐", recommendedOnly) { vm.toggleRecommendedOnly() }
                 categories.forEach { cat ->
                     MetroChip(cat, selectedCategory == cat) {
                         vm.selectCategory(if (selectedCategory == cat) null else cat)
@@ -210,6 +214,7 @@ fun RssListScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         val tip = when {
                             feeds.isEmpty() -> "还没有订阅源"
+                            recommendedOnly -> "还没有标为★推荐的订阅源"
                             selectedCategory != null -> "「$selectedCategory」下还没有文章"
                             else -> "这个源还没有文章"
                         }
@@ -240,6 +245,7 @@ fun RssListScreen(
                         article = a,
                         feedTitle = feedTitleOf(a.feedId),
                         category = categoryOf(a.feedId),
+                        recommended = feeds.firstOrNull { it.id == a.feedId }?.recommended == true,
                         onClick = { vm.markRead(a.id); onOpenArticle(a.id) }
                     )
                 }
@@ -257,6 +263,7 @@ fun RssListScreen(
                 onDelete = { id -> vm.deleteFeed(id) },
                 onAdd = { title, url, category, cb -> vm.addFeed(title, url, category, cb) },
                 onSetCategory = { id, c -> vm.setFeedCategory(id, c) },
+                onSetRecommended = { id, on -> vm.setFeedRecommended(id, on) },
                 onAddCategory = vm::addCategory,
                 onRenameCategory = vm::renameCategory,
                 onRemoveCategory = vm::removeCategory
@@ -275,6 +282,7 @@ private fun MetroFeedCard(
     article: RssArticle,
     feedTitle: String,
     category: String,
+    recommended: Boolean,
     onClick: () -> Unit
 ) {
     val c = LocalMetroColors.current
@@ -316,7 +324,7 @@ private fun MetroFeedCard(
                     .padding(horizontal = 7.dp, vertical = 4.dp)
             ) {
                 Text(
-                    category,
+                    if (recommended) "★ $category" else category,
                     color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -376,6 +384,7 @@ private fun FeedManager(
     onDelete: (Long) -> Unit,
     onAdd: (String, String, String, (Boolean, String) -> Unit) -> Unit,
     onSetCategory: (Long, String) -> Unit,
+    onSetRecommended: (Long, Boolean) -> Unit,
     onAddCategory: (String) -> Unit,
     onRenameCategory: (String, String) -> Unit,
     onRemoveCategory: (String) -> Unit
@@ -401,7 +410,7 @@ private fun FeedManager(
         Text("分类管理", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         Text(
-            "内置七个分类不能删除；自定义分类可以随时新建、改名、删除。删除分类不会删订阅源。",
+            "所有分类都可新建、改名、删除（包括预置分类）。删除分类不会删订阅源，只会把它们移回「未分类」；给订阅源点「★ 推荐」可让它优先出现在头条。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -433,27 +442,19 @@ private fun FeedManager(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
-                if (!isBuiltin(c)) {
-                    Text(
-                        "自定义",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    PressIconButton(onClick = {
-                        renameTarget = c; renameValue = c
-                    }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "重命名分类", modifier = Modifier.size(17.dp))
-                    }
-                    PressIconButton(onClick = { onRemoveCategory(c) }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "删除分类", modifier = Modifier.size(17.dp))
-                    }
-                } else {
-                    Text(
-                        "内置",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Text(
+                    if (isBuiltin(c)) "预置" else "自定义",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
+                PressIconButton(onClick = {
+                    renameTarget = c; renameValue = c
+                }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "重命名分类", modifier = Modifier.size(17.dp))
+                }
+                PressIconButton(onClick = { onRemoveCategory(c) }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "删除分类", modifier = Modifier.size(17.dp))
                 }
             }
         }
@@ -511,6 +512,14 @@ private fun FeedManager(
                             }
                         }
                     }
+                }
+                PressIconButton(onClick = { onSetRecommended(f.id, !f.recommended) }) {
+                    Text(
+                        if (f.recommended) "★" else "☆",
+                        color = if (f.recommended) Color(0xFFE8A838)
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 18.sp
+                    )
                 }
                 Switch(checked = f.enabled, onCheckedChange = { onToggle(f.id, it) })
                 PressIconButton(onClick = { onDelete(f.id) }) {

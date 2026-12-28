@@ -13,9 +13,9 @@
 
 | 플랫폼 | 기술 스택 | 디렉터리 | 버전 |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v2.0.0 |
-| Windows 데스크톱 (64비트) | Electron + 네이티브 JS | `desktop/` | v2.0.0 |
-| Windows 데스크톱 (32비트) | 동일, 별도 설치 프로그램 | `desktop/` | v2.0.0 (32비트) |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v2.0.1 |
+| Windows 데스크톱 (64비트) | Electron + 네이티브 JS | `desktop/` | v2.0.1 |
+| Windows 데스크톱 (32비트) | 동일, 별도 설치 프로그램 | `desktop/` | v2.0.1 (32비트) |
 | 웹 포터블 | 동일, 별도 브랜치 | `web/` | v1.9.4 (개발 중단) |
 
 두 데스크톱 버전은 같은 소스를 공유하고 기능이 동일하며, 실행 아키텍처만 다릅니다. **AppId와 설치 디렉터리가 독립적이라 동시에 설치하고 병렬로 업데이트할 수 있습니다**.
@@ -26,9 +26,9 @@ EPUB(자체 파서), PDF, TXT, MD 지원. 책장 / 북마크 / 메모 / 목차, 
 
 각 플랫폼 설치 프로그램은 [Releases](https://github.com/UbearILie/yueshu-reader/releases) 페이지에서 배포합니다:
 
-- `YueShuReader-Desktop-v2.0.0-Setup.exe`: Windows 설치 프로그램 (64비트, 권장)
-- `YueShuReader-Desktop-v2.0.0-Setup-x86.exe`: Windows 설치 프로그램 (32비트, 32비트 시스템이나 구형 기기용. 64비트 버전과 공존 가능)
-- `YueShuReader-Android-v2.0.0.apk`: Android 설치 프로그램
+- `YueShuReader-Desktop-v2.0.1-Setup.exe`: Windows 설치 프로그램 (64비트, 권장)
+- `YueShuReader-Desktop-v2.0.1-Setup-x86.exe`: Windows 설치 프로그램 (32비트, 32비트 시스템이나 구형 기기용. 64비트 버전과 공존 가능)
+- `YueShuReader-Android-v2.0.1.apk`: Android 설치 프로그램
 - `YueShuReader-Web-v1.9.4-portable.zip`: 웹 포터블 버전(개발 중단), 압축 해제 후 Chrome / Edge로 열기
 
 > 두 데스크톱 버전은 서로 다른 디렉터리(「YueShu Reader」와 「YueShu Reader 32位」)에 설치되어 서로 덮어쓰지 않고 데이터를 분리합니다. 시스템 아키텍처를 모르면 32비트 버전을 설치하세요. 64비트 Windows에서도 정상 작동합니다.

@@ -1519,6 +1519,15 @@
       main.innerHTML = '<span class="rss-feed-name">' + rssEsc(f.title || f.url) + '</span>' +
         '<span class="rss-feed-count">' + Store.articles(f.id).length + '</span>';
       main.onclick = () => { rssCurrentFeedId = f.id; rssCurrentArticleId = null; renderRss(); };
+      const star = el('button', 'rss-feed-star' + (f.recommended ? ' on' : ''), f.recommended ? '★' : '☆');
+      star.title = f.recommended ? '取消推荐（不再优先进头条）' : '设为推荐源（优先在头条出现）';
+      star.onclick = (ev) => {
+        ev.stopPropagation();
+        const on = !f.recommended;
+        Store.setFeedRecommended(f.id, on);
+        renderRssFeeds();
+        toast(on ? '已设为推荐源，头条将优先考虑' : '已取消推荐');
+      };
       const del = el('button', 'rss-feed-del', '×');
       del.title = '删除订阅源';
       del.onclick = (ev) => {
@@ -1529,7 +1538,7 @@
           renderRss(); toast('已删除');
         });
       };
-      item.appendChild(main); item.appendChild(del);
+      item.appendChild(main); item.appendChild(star); item.appendChild(del);
       if (f.lastError) item.title = '抓取失败：' + f.lastError;
       box.appendChild(item);
     });
@@ -1557,6 +1566,7 @@
         window.FrontPage.render(fp, articles, {
           feedOf: (id) => Store.feed(id),
           categoryOf: (fid) => (Store.feed(fid) || {}).category || '未分类',
+          recommendedIds: Store.recommendedIds(),
           localize: localizeImage,
           onOpen: (id) => openRssArticle(id)
         });
@@ -1809,31 +1819,29 @@
         (Store.isBuiltinCategory(c)
           ? '<span class="rss-cat-tag">内置</span>'
           : '<span class="rss-cat-tag custom">自定义</span>');
-      if (!Store.isBuiltinCategory(c)) {
-        const rename = el('button', 'tb sq', '');
-        rename.title = '重命名';
-        rename.innerHTML = '<svg class="ico sm"><use href="#i-note"/></svg>';
-        rename.onclick = () => {
-          const next = window.prompt('把分类「' + c + '」改名为：', c);
-          if (next == null) return;
-          if (Store.renameCategory(c, next.trim())) {
-            if (rssCurrentCategory === c) rssCurrentCategory = next.trim();
-            renderRssCatManage(); renderRssCatFeeds(); renderRss();
-            toast('分类已改名');
-          } else toast('改名失败：名称为空或与其他分类重复');
-        };
-        const del = el('button', 'tb sq', '×');
-        del.title = '删除分类';
-        del.onclick = () => {
-          confirmDo('删除分类', '删除「' + c + '」？归属它的订阅源会移回「未分类」，不会被删除。', () => {
-            Store.removeCategory(c);
-            if (rssCurrentCategory === c) rssCurrentCategory = null;
-            renderRssCatManage(); renderRssCatFeeds(); renderRss();
-            toast('已删除分类');
-          });
-        };
-        row.appendChild(rename); row.appendChild(del);
-      }
+      const rename = el('button', 'tb sq', '');
+      rename.title = '重命名';
+      rename.innerHTML = '<svg class="ico sm"><use href="#i-note"/></svg>';
+      rename.onclick = () => {
+        const next = window.prompt('把分类「' + c + '」改名为：', c);
+        if (next == null) return;
+        if (Store.renameCategory(c, next.trim())) {
+          if (rssCurrentCategory === c) rssCurrentCategory = next.trim();
+          renderRssCatManage(); renderRssCatFeeds(); renderRss();
+          toast('分类已改名');
+        } else toast('改名失败：名称为空或与其他分类重复');
+      };
+      const del = el('button', 'tb sq', '×');
+      del.title = '删除分类';
+      del.onclick = () => {
+        confirmDo('删除分类', '删除「' + c + '」？归属它的订阅源会移回「未分类」，不会被删除。', () => {
+          Store.removeCategory(c);
+          if (rssCurrentCategory === c) rssCurrentCategory = null;
+          renderRssCatManage(); renderRssCatFeeds(); renderRss();
+          toast('已删除分类');
+        });
+      };
+      row.appendChild(rename); row.appendChild(del);
       box.appendChild(row);
     });
   }

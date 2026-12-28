@@ -26,9 +26,14 @@ class RssRepository(
 
     private val dao = db.rssDao()
 
-    /** 订阅源 Flow 与分类存储重组：分类一改动，UI 立即拿到带新分类的列表 */
+    /** 订阅源 Flow 与分类/推荐存储重组：分类或推荐一改动，UI 立即拿到最新列表 */
     val feeds: Flow<List<RssFeed>> = combine(dao.feedsFlow(), catalog.state) { list, _ ->
-        list.map { it.toModel(catalog.categoryOf(it.url)) }
+        list.map {
+            it.toModel(
+                category = catalog.categoryOf(it.url),
+                recommended = catalog.isRecommended(it.url)
+            )
+        }
     }
 
     /** 分类列表（内置 + 自定义）随存储变化 */
@@ -56,6 +61,11 @@ class RssRepository(
     suspend fun setFeedCategory(id: Long, category: String) {
         val e = dao.feed(id) ?: return
         catalog.assign(e.url, category)
+    }
+
+    suspend fun setFeedRecommended(id: Long, on: Boolean) {
+        val e = dao.feed(id) ?: return
+        catalog.setRecommended(e.url, on)
     }
 
     suspend fun deleteFeed(id: Long) {

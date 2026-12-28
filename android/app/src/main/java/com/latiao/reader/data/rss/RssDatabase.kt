@@ -52,8 +52,10 @@ data class TranslateCacheEntity(
 )
 
 /** category 由 RssCategoryStore 注入，Room 实体里没有这一列 */
-fun RssFeedEntity.toModel(category: String = RssCatalog.UNCATEGORIZED) =
-    RssFeed(id, title, url, siteUrl, description, enabled, addedAt, lastFetchedAt, lastError, category)
+fun RssFeedEntity.toModel(
+    category: String = RssCatalog.UNCATEGORIZED,
+    recommended: Boolean = false
+) = RssFeed(id, title, url, siteUrl, description, enabled, addedAt, lastFetchedAt, lastError, category, recommended)
 fun RssFeed.toEntity() = RssFeedEntity(id, title, url, siteUrl, description, enabled, addedAt, lastFetchedAt, lastError)
 
 fun RssArticleEntity.toModel() = RssArticle(

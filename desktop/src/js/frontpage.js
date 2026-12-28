@@ -22,7 +22,7 @@
   var TAU_DEFAULT = 24;             // 时间衰减常数（小时）
   var TAU_FAST = 18;                // 军事 / 政治
   var DUP_JACCARD = 0.12;           // 标题关键词重合阈值
-  var W_DUP = 0.42, W_FRESH = 0.40, W_IMG = 0.18;
+  var W_DUP = 0.42, W_FRESH = 0.40, W_IMG = 0.18, W_REC = 0.22;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -91,6 +91,13 @@
     var feedOf = ctx.feedOf || function () { return null; };
     var categoryOf = ctx.categoryOf || function () { return '未分类'; };
     var weights = ctx.weights || {};
+    var rec = ctx.recommendedIds;
+    function isRecommended(fid) {
+      if (!rec) return false;
+      if (typeof rec === 'function') return !!rec(fid);
+      if (typeof rec.has === 'function') return rec.has(String(fid)) || rec.has(fid);
+      return (rec.indexOf && (rec.indexOf(String(fid)) >= 0 || rec.indexOf(fid) >= 0)) || false;
+    }
     var list = (articles || []).slice(0, 400);
     var toks = list.map(function (a) { return tokens(a.title); });
 
@@ -112,15 +119,17 @@
       var hasImg = !!a.cover;
       var w = Number(weights[String(feedId)]);
       var srcWeight = isFinite(w) && w >= 0.5 && w <= 1.5 ? w : 1.0;
+      var recommended = isRecommended(feedId);
       var score = W_DUP * dup + W_FRESH * fresh + W_IMG * (hasImg ? 1 : 0)
-                + (srcWeight - 1) * 0.30;
+                + (srcWeight - 1) * 0.30 + (recommended ? W_REC : 0);
       if (a.read) score -= 0.06;   // 已读轻微降权，不是热度信号
 
       return {
         article: a, score: score,
         signals: {
           dupCount: dupCount, dupScore: dup, freshScore: fresh, ageHours: ageH, tau: tau,
-          hasImg: hasImg, category: cat, srcWeight: srcWeight, read: !!a.read,
+          hasImg: hasImg, category: cat, srcWeight: srcWeight, recommended: recommended,
+          read: !!a.read,
           feedTitle: (feedOf(feedId) || {}).title || '订阅源',
           inWindow: ageH <= WINDOW_H
         }
@@ -235,6 +244,7 @@
       now: opts.now || Date.now(),
       feedOf: opts.feedOf || function () { return null; },
       categoryOf: opts.categoryOf || function () { return '未分类'; },
+      recommendedIds: opts.recommendedIds,
       weights: state.weights
     };
     var scored = scoreArticles(articles, ctx);
@@ -321,7 +331,7 @@
       });
       html += '</div>';
     }
-    html += '<p class="hint-text" style="margin-top:26px;line-height:1.8">头条依据「跨源重复度 + 时间衰减」的公开规则排序，并受有头图优先、单源配额与分类多样性三道门槛约束。RSS 协议不提供阅读量、点赞或点击数据，本页不推测、不显示这类数字。点左侧分类或订阅源可回到按时间排列的完整列表。</p>';
+    html += '<p class="hint-text" style="margin-top:26px;line-height:1.8">头条依据「跨源重复度 + 时间衰减」的公开规则排序，标为★推荐的订阅源会获得优先加权，并受有头图优先、单源配额与分类多样性三道门槛约束。RSS 协议不提供阅读量、点赞或点击数据，本页不推测、不显示这类数字。点左侧分类或订阅源可回到按时间排列的完整列表。</p>';
 
     c.container.innerHTML = html;
 
@@ -394,6 +404,7 @@
     bits.push('<b>单源配额</b>：' + (sg.quotaRelaxed ? '本期该源已有头条，因候选不足放宽了配额' : '该源本期第 1 条') + '。');
     bits.push('<b>分类多样性</b>：本期「' + esc(sg.category) + '」类最多 2 条。');
     bits.push('<b>逐源权重</b>：' + sg.srcWeight.toFixed(2) + '（0.5～1.5，默认 1.00）。');
+    if (sg.recommended) bits.push('<b>推荐源</b>：你把这个源标为推荐，头条加权 +' + W_REC.toFixed(2) + '。');
     if (sg.pinned) bits.push('<b>你的置顶</b>：一票覆盖，直接进入头条。');
     if (sg.read) bits.push('<b>状态</b>：已读，轻微降权 0.06。');
     if (relaxed && relaxed.window) bits.push('<b>冷启动</b>：48 小时内候选不足 5 条，时间窗已放宽到最近 14 天。');

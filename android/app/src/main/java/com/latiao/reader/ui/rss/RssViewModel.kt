@@ -54,17 +54,32 @@ class RssViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedCategory = MutableStateFlow<String?>(null)
     val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
 
-    /** 文章列表：先按订阅源取，再按分类过滤（两者互斥，选一个会清掉另一个） */
+    /** 只看推荐源的文章（头条推荐筛选） */
+    private val _recommendedOnly = MutableStateFlow(false)
+    val recommendedOnly: StateFlow<Boolean> = _recommendedOnly.asStateFlow()
+
+    /** 文章列表：先按订阅源取，再按分类 / 推荐过滤；「全部」视图下推荐源优先排前 */
     val articles: StateFlow<List<RssArticle>> = combine(
         _selectedFeedId.flatMapLatest { app.rss.articles(it) },
         _selectedCategory,
-        app.rss.feeds
-    ) { list, cat, feeds ->
-        if (cat == null) list
+        app.rss.feeds,
+        _recommendedOnly
+    ) { list, cat, feeds, recOnly ->
+        val recIds = feeds.filter { it.recommended }.map { it.id }.toHashSet()
+        var out = if (cat == null) list
         else {
             val ids = feeds.filter { it.category == cat }.map { it.id }.toHashSet()
             list.filter { it.feedId in ids }
         }
+        if (recOnly) {
+            out = out.filter { it.feedId in recIds }
+        } else if (cat == null && _selectedFeedId.value == 0L && recIds.isNotEmpty()) {
+            out = out.sortedWith(
+                compareByDescending<RssArticle> { it.feedId in recIds }
+                    .thenByDescending { it.publishedAt }
+            )
+        }
+        out
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _ui = MutableStateFlow(RssUiState())
@@ -83,16 +98,31 @@ class RssViewModel(application: Application) : AndroidViewModel(application) {
     fun openSettings() { showSettings = true }
     fun closeSettings() { showSettings = false }
 
-    /** 选订阅源时清掉分类筛选 */
+    /** 选订阅源时清掉分类与推荐筛选 */
     fun selectFeed(id: Long) {
         _selectedFeedId.value = id
-        if (id != 0L) _selectedCategory.value = null
+        if (id != 0L) {
+            _selectedCategory.value = null
+            _recommendedOnly.value = false
+        }
     }
 
-    /** 选分类时回到「全部订阅源」 */
+    /** 选分类时回到「全部订阅源」并清掉推荐筛选 */
     fun selectCategory(name: String?) {
         _selectedCategory.value = name
-        if (name != null) _selectedFeedId.value = 0L
+        if (name != null) {
+            _selectedFeedId.value = 0L
+            _recommendedOnly.value = false
+        }
+    }
+
+    fun toggleRecommendedOnly() {
+        val on = !_recommendedOnly.value
+        _recommendedOnly.value = on
+        if (on) {
+            _selectedCategory.value = null
+            _selectedFeedId.value = 0L
+        }
     }
 
     // ------------------------------------------------------------ 分类管理
@@ -102,14 +132,14 @@ class RssViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun renameCategory(old: String, new: String) {
-        val ok = catalog.renameCustom(old, new)
+        val ok = catalog.renameCategory(old, new)
         toast(if (ok) "分类已改名为「${new.trim()}」" else "改名失败：名字为空或与其他分类重复")
         if (ok && _selectedCategory.value == old) _selectedCategory.value = new.trim()
     }
 
     fun removeCategory(name: String) {
-        val ok = catalog.removeCustom(name)
-        toast(if (ok) "已删除分类「$name」，源已移回未分类" else "内置分类不能删除")
+        val ok = catalog.removeCategory(name)
+        toast(if (ok) "已删除分类「$name」，源已移回未分类" else "删除失败：分类不存在")
         if (ok && _selectedCategory.value == name) _selectedCategory.value = null
     }
 
@@ -199,6 +229,13 @@ class RssViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFeedEnabled(id: Long, enabled: Boolean) {
         viewModelScope.launch { app.rss.setFeedEnabled(id, enabled) }
+    }
+
+    fun setFeedRecommended(id: Long, on: Boolean) {
+        viewModelScope.launch {
+            app.rss.setFeedRecommended(id, on)
+            toast(if (on) "已设为推荐源，文章将优先出现在头条" else "已取消推荐")
+        }
     }
 
     fun markRead(id: Long) {

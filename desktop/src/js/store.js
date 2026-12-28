@@ -42,6 +42,7 @@
     rssRefreshHours: 6,             // onopen：距上次刷新多少小时才补刷（1..72）
     rssRefreshTimes: ['08:00', '20:00'], // scheduled：时间点（HH:mm，最多 8 个）
     rssAutoLastAt: 0,               // 上次成功自动刷新时间戳（毫秒）
+    rssRemovedCategories: [],       // 用户删过的内置分类（防默认分类重新出现）
     motivationEnabled: true         // 劝学提醒（距上次读书12h后白天推送一句诗）
   };
 
@@ -142,6 +143,9 @@
         const d = blank();
         this.data = Object.assign(d, loaded);
         this.data.settings = Object.assign({}, DEFAULT_SETTINGS, loaded.settings || {});
+        if (!Array.isArray(this.data.settings.rssRemovedCategories)) {
+          this.data.settings.rssRemovedCategories = [];
+        }
         if (!Array.isArray(this.data.sources) || !this.data.sources.length) {
           this.data.sources = JSON.parse(JSON.stringify(DEFAULT_SOURCES));
         } else {
@@ -171,15 +175,17 @@
       if (!Array.isArray(d.rssCustomCategories)) { d.rssCustomCategories = []; dirty = true; }
 
       if (!Array.isArray(d.rssRemovedUrls)) { d.rssRemovedUrls = []; dirty = true; }
+      if (!Array.isArray(d.settings.rssRemovedCategories)) { d.settings.rssRemovedCategories = []; dirty = true; }
       const byUrl = new Map(DEFAULT_RSS_FEEDS.map(f => [f.url, f]));
       const existing = new Set(d.rssFeeds.map(f => (f.url || '').trim()));
       const removed = new Set(d.rssRemovedUrls.map(u => String(u || '').trim()));
+      const goneCats = new Set(d.settings.rssRemovedCategories);
 
-      // 已有源：只补缺失的 category，绝不覆盖用户改过的分类
+      // 已有源：只补缺失的 category，绝不覆盖用户改过的分类，也不补回已删分类
       d.rssFeeds.forEach(f => {
         if (!f.category) {
           const def = byUrl.get((f.url || '').trim());
-          f.category = def ? def.category : RSS_UNCATEGORIZED;
+          f.category = (def && !goneCats.has(def.category)) ? def.category : RSS_UNCATEGORIZED;
           dirty = true;
         }
       });
@@ -192,7 +198,8 @@
           d.rssFeeds.push({
             id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
             title: f.title, url: f.url, siteUrl: f.siteUrl, description: '',
-            category: f.category, enabled: true, addedAt: Date.now(),
+            category: goneCats.has(f.category) ? RSS_UNCATEGORIZED : f.category,
+            recommended: false, enabled: true, addedAt: Date.now(),
             lastFetchedAt: 0, lastError: ''
           });
           existing.add(f.url);
@@ -298,11 +305,13 @@
       this.save(); this.emit();
     }
 
-    // ---- RSS 分类
+    // ---- RSS 分类（内置与自定义一律可改名、可删除）
+    removedCategories() { return (this.data.settings.rssRemovedCategories || []).slice(); }
     categories() {
+      const gone = new Set(this.data.settings.rssRemovedCategories || []);
       return DEFAULT_RSS_CATEGORIES.concat(
         (this.data.rssCustomCategories || []).filter(c => !DEFAULT_RSS_CATEGORIES.includes(c))
-      );
+      ).filter(c => !gone.has(c));
     }
     customCategories() { return (this.data.rssCustomCategories || []).slice(); }
     isBuiltinCategory(name) { return DEFAULT_RSS_CATEGORIES.includes(name); }
@@ -314,24 +323,39 @@
     addCategory(name) {
       const n = String(name || '').trim();
       if (!n || n === RSS_UNCATEGORIZED || this.categories().includes(n)) return false;
+      if (!Array.isArray(this.data.rssCustomCategories)) this.data.rssCustomCategories = [];
       this.data.rssCustomCategories.push(n);
+      // 重新启用曾被删掉的内置名时，解除墓碑，避免刚建好又被过滤
+      this.data.settings.rssRemovedCategories =
+        (this.data.settings.rssRemovedCategories || []).filter(c => c !== n);
       this.save(); this.emit();
       return true;
     }
     renameCategory(old, next) {
       const o = String(old || '').trim(); const n = String(next || '').trim();
+      const all = DEFAULT_RSS_CATEGORIES.concat(this.data.rssCustomCategories || []);
+      if (!o || !n || o === n || n === RSS_UNCATEGORIZED || !all.includes(o)) return false;
+      if (this.categories().includes(n)) return false;
       const custom = this.data.rssCustomCategories || [];
-      if (!custom.includes(o) || !n || n === RSS_UNCATEGORIZED || this.categories().includes(n)) return false;
-      this.data.rssCustomCategories = custom.map(c => (c === o ? n : c));
+      const gone = (this.data.settings.rssRemovedCategories || []).slice();
+      // 内置分类改名：原名入墓碑防止重启复活，新名落自定义列表
+      if (DEFAULT_RSS_CATEGORIES.includes(o) && !gone.includes(o)) gone.push(o);
+      if (!DEFAULT_RSS_CATEGORIES.includes(n) && !custom.includes(n)) {
+        this.data.rssCustomCategories = custom.concat([n]);
+      }
+      this.data.settings.rssRemovedCategories = gone.filter(c => c !== n);
       this.data.rssFeeds.forEach(f => { if (f.category === o) f.category = n; });
       this.save(); this.emit();
       return true;
     }
     removeCategory(name) {
       const n = String(name || '').trim();
-      const custom = this.data.rssCustomCategories || [];
-      if (!custom.includes(n)) return false;
-      this.data.rssCustomCategories = custom.filter(c => c !== n);
+      const all = DEFAULT_RSS_CATEGORIES.concat(this.data.rssCustomCategories || []);
+      if (!all.includes(n)) return false;
+      const gone = this.data.settings.rssRemovedCategories || [];
+      if (!gone.includes(n)) gone.push(n);
+      this.data.settings.rssRemovedCategories = gone;
+      this.data.rssCustomCategories = (this.data.rssCustomCategories || []).filter(c => c !== n);
       this.data.rssFeeds.forEach(f => { if (f.category === n) f.category = RSS_UNCATEGORIZED; });
       this.save(); this.emit();
       return true;
@@ -339,7 +363,10 @@
     setFeedCategory(id, cat) {
       const f = this.feed(id);
       if (!f) return false;
-      f.category = (cat === RSS_UNCATEGORIZED ? '' : String(cat || '').trim()) || RSS_UNCATEGORIZED;
+      const c = (cat === RSS_UNCATEGORIZED ? '' : String(cat || '').trim()) || RSS_UNCATEGORIZED;
+      if (c !== RSS_UNCATEGORIZED &&
+          (this.data.settings.rssRemovedCategories || []).includes(c)) return false;
+      f.category = c;
       this.save(); this.emit();
       return true;
     }
@@ -351,7 +378,7 @@
       const item = Object.assign({
         id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
         title: '', url: '', siteUrl: '', description: '', category: RSS_UNCATEGORIZED,
-        enabled: true, addedAt: Date.now(), lastFetchedAt: 0, lastError: ''
+        recommended: false, enabled: true, addedAt: Date.now(), lastFetchedAt: 0, lastError: ''
       }, f);
       if (!item.category) item.category = RSS_UNCATEGORIZED;
       this.data.rssFeeds.push(item);
@@ -364,6 +391,13 @@
       Object.assign(f, patch);
       this.save(); this.emit();
       return f;
+    }
+    /** 标记 / 取消标记推荐源（推荐源在今日头条中获得优先加权） */
+    setFeedRecommended(id, on) {
+      return !!this.updateFeed(id, { recommended: !!on });
+    }
+    recommendedIds() {
+      return new Set(this.data.rssFeeds.filter(f => !!f.recommended).map(f => f.id));
     }
     removeFeed(id) {
       const gone = this.data.rssFeeds.find(f => f.id === id);

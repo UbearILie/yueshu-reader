@@ -14,7 +14,9 @@ data class RssFeed(
     val lastFetchedAt: Long = 0L,
     val lastError: String = "",
     /** 分类名（来自 RssCategoryStore，不落 Room 表）；空串或「未分类」表示未归类 */
-    val category: String = RssCatalog.UNCATEGORIZED
+    val category: String = RssCatalog.UNCATEGORIZED,
+    /** 推荐源（来自 RssCategoryStore，不落 Room 表）；推荐源文章优先出现在头条 */
+    val recommended: Boolean = false
 )
 
 /**

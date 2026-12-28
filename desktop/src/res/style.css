@@ -414,9 +414,13 @@ body.has-tts .toast { bottom: 130px; }
 .rss-feed-item { display: flex; align-items: center; position: relative; border-radius: 7px; }
 .rss-feed-item:hover { background: var(--ui-hover); }
 .rss-feed-item.active { background: var(--ui-hover); }
-.rss-feed-main { display: flex; flex: 1; align-items: center; gap: 6px; background: none; border: 0; padding: 9px 10px; cursor: pointer; text-align: left; color: var(--ui-fg); }
+.rss-feed-main { display: flex; flex: 1; align-items: center; gap: 6px; background: none; border: 0; padding: 9px 56px 9px 10px; cursor: pointer; text-align: left; color: var(--ui-fg); }
 .rss-feed-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .rss-feed-count { font-size: 11px; color: var(--ui-muted); background: var(--ui-bg); border-radius: 10px; padding: 1px 7px; }
+.rss-feed-star { position: absolute; right: 26px; top: 50%; transform: translateY(-50%); background: none; border: 0; color: var(--ui-muted); cursor: pointer; font-size: 15px; padding: 2px 4px; opacity: 0.5; }
+.rss-feed-star.on { opacity: 1; color: #e8a838; }
+.rss-feed-item:hover .rss-feed-star { opacity: 1; }
+.rss-feed-star:hover { color: #e8a838; }
 .rss-feed-del { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: none; border: 0; color: var(--ui-muted); cursor: pointer; font-size: 16px; padding: 2px 7px; opacity: 0; }
 .rss-feed-item:hover .rss-feed-del { opacity: 1; }
 .rss-feed-del:hover { color: #e06060; }

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,8 +15,8 @@ android {
         applicationId = "com.latiao.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "2.0.0"
+        versionCode = 27
+        versionName = "2.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -23,7 +25,7 @@ android {
         create("release") {
             // 签名口令不入库：从环境变量或 android/local.properties 读取。
             // 仓库已公开，切勿把口令写回脚本；keystore 文件本身也不在仓库内。
-            val localProps = java.util.Properties().apply {
+            val localProps = Properties().apply {
                 val local = rootProject.file("local.properties")
                 if (local.exists()) load(local.inputStream())
             }
