@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
-            ReaderAppTheme(darkTheme = darkTheme) {
+            ReaderAppTheme(darkTheme = darkTheme, accentHex = prefs.accent) {
                 AppNav()
             }
         }

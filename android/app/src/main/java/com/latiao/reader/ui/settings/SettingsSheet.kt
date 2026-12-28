@@ -228,6 +228,36 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                 }
             }
 
+            Spacer(Modifier.height(16.dp))
+
+            // 主题色：Windows Phone 8 标准 20 色强调色板
+            Text("主题色（Windows Phone 8 标准 20 色）", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "强调色用于导航选中、按钮、分类色块与重点文字",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            com.latiao.reader.data.collections.Wp8Palette.COLORS.chunked(10).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rowItems.forEach { entry ->
+                        val selected = prefs.accent.equals(entry.hex, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .background(com.latiao.reader.ui.theme.MetroPalette.parseHex(entry.hex))
+                                .then(
+                                    if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onBackground)
+                                    else Modifier
+                                )
+                                .bouncyClickable { scope.launch { settings.setAccent(entry.hex) } }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+
             Spacer(Modifier.height(12.dp))
 
             // 阅读背景

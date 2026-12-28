@@ -13,10 +13,14 @@ data class RssFeed(
     val addedAt: Long = System.currentTimeMillis(),
     val lastFetchedAt: Long = 0L,
     val lastError: String = "",
-    /** 分类名（来自 RssCategoryStore，不落 Room 表）；空串或「未分类」表示未归类 */
+    /** 主分类名（第一个所属合集的名称；来自 CollectionsStore，不落 Room 表）；「未分类」表示无归属 */
     val category: String = RssCatalog.UNCATEGORIZED,
-    /** 推荐源（来自 RssCategoryStore，不落 Room 表）；推荐源文章优先出现在头条 */
-    val recommended: Boolean = false
+    /** 推荐源（来自 CollectionsStore，不落 Room 表）；推荐源文章优先出现在头条 */
+    val recommended: Boolean = false,
+    /** 所属合集 id 列表（v3 多分类：一个源可属于多个分类，不落 Room 表） */
+    val collectionIds: List<String> = emptyList(),
+    /** 主分类强调色（来自合集色块，用于卡片标签） */
+    val color: String = ""
 )
 
 /**

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -67,16 +66,16 @@ fun AppNav() {
 
     val backEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backEntry?.destination?.route
-    val mainRoutes = setOf(Route.SHELF, Route.DISCOVER, Route.RSS)
+    // v3.0.0：书库收进书架，作为书架的次级页面；底栏只保留 书架 / RSS / 设置 三个主入口
+    val mainRoutes = setOf(Route.SHELF, Route.RSS)
     val showBottomBar = currentRoute in mainRoutes
 
-    /** 设置是底栏第 4 项，但它是动作（弹面板）不是页面 */
+    /** 设置是底栏第 3 项，但它是动作（弹面板）不是页面 */
     var showSettings by remember { mutableStateOf(false) }
 
     val tabs = remember {
         listOf(
             MetroTab(Route.SHELF, "书架", Icons.AutoMirrored.Filled.MenuBook),
-            MetroTab(Route.DISCOVER, "书库", Icons.Default.LibraryBooks),
             MetroTab(Route.RSS, "RSS", Icons.Default.RssFeed),
             MetroTab("settings", "设置", Icons.Default.Settings)
         )
@@ -152,7 +151,8 @@ fun AppNav() {
                         vm = vm,
                         onOpenBook = { book -> navController.navigate(Route.reader(book.id)) },
                         onOpenSettings = { showSettings = true },
-                        onOpenBadges = { navController.navigate(Route.BADGES) }
+                        onOpenBadges = { navController.navigate(Route.BADGES) },
+                        onOpenDiscover = { navController.navigate(Route.DISCOVER) }
                     )
                 }
 

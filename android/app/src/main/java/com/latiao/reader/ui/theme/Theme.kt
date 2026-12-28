@@ -14,9 +14,11 @@ import com.latiao.reader.util.ReaderBg
 @Composable
 fun ReaderAppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    accentHex: String = MetroPalette.defaultHex,
     content: @Composable () -> Unit
 ) {
-    val metro = if (darkTheme) metroDarkColors() else metroLightColors()
+    val accent = MetroPalette.parseHex(accentHex)
+    val metro = if (darkTheme) metroDarkColors(accent) else metroLightColors(accent)
     CompositionLocalProvider(LocalMetroColors provides metro) {
         MaterialTheme(
             colorScheme = MetroColorScheme(metro),

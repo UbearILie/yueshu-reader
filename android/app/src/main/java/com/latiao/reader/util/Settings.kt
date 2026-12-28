@@ -81,7 +81,11 @@ data class ReaderPrefs(
 
     // ---- 劝学激励 ----
     /** 劝学提醒开关：距上次读书 12h 后白天推送一句诗；勋章统计始终进行 */
-    val motivationEnabled: Boolean = true
+    val motivationEnabled: Boolean = true,
+
+    // ---- 界面主题（v3）----
+    /** Windows Phone 8 标准 20 色强调色（#RRGGBB） */
+    val accent: String = "#0050EF"
 ) {
     fun toTranslateConfig() = TranslateConfig(
         enabled = translateEnabled,
@@ -124,6 +128,7 @@ class ReaderSettings(private val context: Context) {
         val RSS_REFRESH_TIMES = stringPreferencesKey("rss_refresh_times")
         val RSS_AUTO_LAST_AT = longPreferencesKey("rss_auto_last_at")
         val MOTIVATION_ENABLED = booleanPreferencesKey("motivation_enabled")
+        val ACCENT = stringPreferencesKey("accent_color")
     }
 
     val prefs: Flow<ReaderPrefs> = context.settingsDataStore.data.map { p ->
@@ -154,7 +159,8 @@ class ReaderSettings(private val context: Context) {
             rssRefreshHours = p[Keys.RSS_REFRESH_HOURS] ?: 6,
             rssRefreshTimes = p[Keys.RSS_REFRESH_TIMES] ?: "08:00,20:00",
             rssAutoLastAt = p[Keys.RSS_AUTO_LAST_AT] ?: 0L,
-            motivationEnabled = p[Keys.MOTIVATION_ENABLED] ?: true
+            motivationEnabled = p[Keys.MOTIVATION_ENABLED] ?: true,
+            accent = p[Keys.ACCENT] ?: "#0050EF"
         )
     }
 
@@ -191,6 +197,8 @@ class ReaderSettings(private val context: Context) {
     suspend fun setRssAutoLastAt(v: Long) = edit { it[Keys.RSS_AUTO_LAST_AT] = v }
 
     suspend fun setMotivationEnabled(v: Boolean) = edit { it[Keys.MOTIVATION_ENABLED] = v }
+
+    suspend fun setAccent(hex: String) = edit { it[Keys.ACCENT] = hex }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
         context.settingsDataStore.edit { block(it) }

@@ -135,6 +135,12 @@ fun DiscoverScreen(
                 title = "书库",
                 trailing = {
                     MetroSquareButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回书架",
+                        onClick = onBack
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    MetroSquareButton(
                         icon = Icons.Default.LibraryBooks,
                         contentDescription = "管理书库",
                         onClick = vm::openSourceManager

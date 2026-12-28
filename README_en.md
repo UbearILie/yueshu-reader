@@ -13,22 +13,22 @@ A local-first, multi-format reader implemented independently across three platfo
 
 | Platform | Stack | Directory | Version |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v2.0.1 |
-| Windows Desktop (64-bit) | Electron + native JS | `desktop/` | v2.0.1 |
-| Windows Desktop (32-bit) | Same, separate installer | `desktop/` | v2.0.1 (32-bit) |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v3.0.0 |
+| Windows Desktop (64-bit) | Electron + native JS | `desktop/` | v3.0.0 |
+| Windows Desktop (32-bit) | Same, separate installer | `desktop/` | v3.0.0 (32-bit) |
 | Web portable | Same, separate branch | `web/` | v1.9.4 (no longer developed) |
 
 The two desktop builds share one codebase and have identical features, differing only in runtime architecture; they use **separate AppIds and install directories, so both can be installed and updated in parallel**.
 
-Supports EPUB (custom parser), PDF, TXT, MD; bookshelf / bookmarks / notes / table of contents, six reading background themes, RSS subscriptions with categories (manual / open-and-refresh / daily scheduled), AI translation, text-to-speech, study reminders and reading badges.
+Supports EPUB (custom parser), PDF, TXT, MD; bookshelf / booklists (a book can belong to several lists, with cover / note / manual order) / bookmarks / notes / table of contents, six reading background themes, RSS subscriptions with multi-category collections (cover / note / order; manual / open-and-refresh / daily scheduled), AI translation, text-to-speech, study reminders and reading badges.
 
 ## Download
 
 Installers for all platforms are on the [Releases](https://github.com/UbearILie/yueshu-reader/releases) page:
 
-- `YueShuReader-Desktop-v2.0.1-Setup.exe`: Windows installer (64-bit, recommended)
-- `YueShuReader-Desktop-v2.0.1-Setup-x86.exe`: Windows installer (32-bit, for 32-bit systems or older machines; coexists with the 64-bit build)
-- `YueShuReader-Android-v2.0.1.apk`: Android installer
+- `YueShuReader-Desktop-v3.0.0-Setup.exe`: Windows installer (64-bit, recommended)
+- `YueShuReader-Desktop-v3.0.0-Setup-x86.exe`: Windows installer (32-bit, for 32-bit systems or older machines; coexists with the 64-bit build)
+- `YueShuReader-Android-v3.0.0.apk`: Android installer
 - `YueShuReader-Web-v1.9.4-portable.zip`: web portable build (no longer developed), unzip and open with Chrome / Edge
 
 > The two desktop builds install into different directories ("YueShu Reader" and "YueShu Reader 32-bit"), so they don't overwrite each other and keep data separate. If unsure of your system architecture, install the 32-bit build — it also runs fine on 64-bit Windows.
@@ -41,7 +41,7 @@ desktop/   Electron main process + renderer (src/ has index.html / js / res / ve
 web/       Portable renderer and launcher, with its own CSP and injection logic
 ```
 
-All three platforms share the same parsing approach, but interactions are rebuilt per platform: Android uses a Metro-style bottom bar for one-handed use, desktop uses a sidebar + command palette + focus reading; their visual languages need not match.
+All three platforms share the same parsing approach, with interactions rebuilt per platform. Both Android and desktop use the Windows Phone 8 Metro style (flat tiles, square corners, no shadows, 20-color WP8 accent palette); Android uses a bottom bar, desktop a text sidebar + command palette + focus reading.
 
 ## Build
 

@@ -48,32 +48,55 @@ import androidx.compose.ui.unit.sp
  * 阅读区的护眼色、字号、行距是用户可配置项，Metro 只负责界面框架。
  */
 object MetroPalette {
+    // Windows Phone 8 标准 20 色强调色板（与桌面端 WP8_COLORS 逐项一致）
     val Cobalt = Color(0xFF0050EF)
-    val Blue = Color(0xFF0078D7)
+    val Cyan = Color(0xFF1BA1E2)
     val Teal = Color(0xFF00ABA9)
-    val Lime = Color(0xFF8CBF26)
-    val Green = Color(0xFF009A00)
-    val Orange = Color(0xFFFF8C00)
+    val Lime = Color(0xFFA4C400)
+    val Green = Color(0xFF60A917)
+    val Emerald = Color(0xFF008A00)
+    val Orange = Color(0xFFFA6800)
     val Amber = Color(0xFFF0A30A)
-    val Red = Color(0xFFD24726)
-    val Magenta = Color(0xFFFF0097)
-    val Purple = Color(0xFFA200FF)
-    val Steel = Color(0xFF5B6B7B)
+    val Red = Color(0xFFE51400)
+    val Crimson = Color(0xFFA20025)
+    val Magenta = Color(0xFFD80073)
+    val Pink = Color(0xFFF472D0)
+    val Violet = Color(0xFFAA00FF)
+    val Indigo = Color(0xFF6A00FF)
+    val Steel = Color(0xFF647687)
+    val Yellow = Color(0xFFE3C800)
+    val Brown = Color(0xFF825A2C)
+    val Olive = Color(0xFF6D8764)
+    val Mauve = Color(0xFF76608A)
+    val Sienna = Color(0xFFA0522D)
+    val Taupe = Color(0xFF87794E)
+    val defaultAccent = Cobalt
+    val defaultHex = "#0050EF"
 
-    /** 分类磁贴色：固定映射，同一分类在书架 / RSS / 底栏里颜色一致 */
+    val palette: List<Color> = listOf(
+        Lime, Green, Emerald, Cyan, Cobalt, Indigo, Violet, Pink, Magenta, Crimson,
+        Red, Orange, Amber, Yellow, Brown, Olive, Steel, Mauve, Sienna, Taupe
+    )
+
+    /** 解析 "#RRGGBB"；非法值回退到钴蓝 */
+    fun parseHex(hex: String?, fallback: Color = defaultAccent): Color {
+        if (hex.isNullOrBlank()) return fallback
+        return try { Color(android.graphics.Color.parseColor(hex)) } catch (_: Exception) { fallback }
+    }
+
+    /** 分类磁贴色：统一到 WP8 标准色；自定义分类按名字散列取色，稳定且不撞色 */
     fun forCategory(name: String): Color = when (name.trim()) {
         "时尚" -> Magenta
-        "科技" -> Blue
-        "文艺" -> Purple
+        "科技" -> Cobalt
+        "文艺" -> Indigo
         "体育" -> Lime
         "经济" -> Amber
         "政治" -> Red
         "军事" -> Steel
-        "未分类" -> Teal
+        "未分类" -> Cyan
         else -> {
-            // 自定义分类按名字散列取色，稳定且不会都撞成同一个颜色
             val h = name.hashCode().let { if (it < 0) -it else it }
-            listOf(Cobalt, Teal, Green, Orange, Purple, Magenta, Lime, Amber)[h % 8]
+            palette[h % palette.size]
         }
     }
 }
@@ -92,31 +115,33 @@ data class MetroColors(
     val isDark: Boolean
 )
 
-fun metroLightColors() = MetroColors(
-    accent = MetroPalette.Blue,
+/** Windows Phone 8 浅色主题：纯白底 + 纯黑字，强调色由设置里的 20 色决定 */
+fun metroLightColors(accent: Color = MetroPalette.defaultAccent) = MetroColors(
+    accent = accent,
     onAccent = Color.White,
     background = Color(0xFFFFFFFF),
     surface = Color(0xFFFFFFFF),
-    surfaceAlt = Color(0xFFEDEDED),
-    text = Color(0xFF171717),
-    muted = Color(0xFF737373),
-    divider = Color(0xFFDCDCDC),
-    bar = Color(0xFFF7F7F7),
-    onBar = Color(0xFF171717),
+    surfaceAlt = Color(0xFFF2F2F2),
+    text = Color(0xFF000000),
+    muted = Color(0xFF666666),
+    divider = Color(0xFFE0E0E0),
+    bar = Color(0xFFFFFFFF),
+    onBar = Color(0xFF000000),
     isDark = false
 )
 
-fun metroDarkColors() = MetroColors(
-    accent = Color(0xFF3FA9FF),
-    onAccent = Color(0xFF000000),
+/** Windows Phone 8 深色主题：纯黑底 + 纯白字 */
+fun metroDarkColors(accent: Color = MetroPalette.defaultAccent) = MetroColors(
+    accent = accent,
+    onAccent = Color.White,
     background = Color(0xFF000000),
-    surface = Color(0xFF121212),
-    surfaceAlt = Color(0xFF202020),
-    text = Color(0xFFF2F2F2),
+    surface = Color(0xFF000000),
+    surfaceAlt = Color(0xFF1A1A1A),
+    text = Color(0xFFFFFFFF),
     muted = Color(0xFF9A9A9A),
-    divider = Color(0xFF2C2C2C),
-    bar = Color(0xFF0A0A0A),
-    onBar = Color(0xFFF2F2F2),
+    divider = Color(0xFF2B2B2B),
+    bar = Color(0xFF000000),
+    onBar = Color(0xFFFFFFFF),
     isDark = true
 )
 

@@ -7,26 +7,27 @@
 <!-- 关键：启动画面样式内联在 head，首帧即可绘制，不等外部 CSS，杜绝白屏 -->
 <style>
 html,body{margin:0;height:100%}
-#splash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#f2f5fa 0%,#eaeef5 55%,#e5eaf3 100%);opacity:1;transition:opacity .42s ease;font-family:"Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif}
-body[data-ui="dark"] #splash{background:linear-gradient(160deg,#1d1f25 0%,#17181d 60%,#121317 100%)}
+#splash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#FFFFFF;opacity:1;transition:opacity .42s ease;font-family:"Segoe UI Light","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+body[data-ui="dark"] #splash{background:#000000}
 #splash.fade-out{opacity:0;pointer-events:none}
-.splash-inner{display:flex;flex-direction:column;align-items:center;text-align:center;padding:24px}
-.splash-mark{width:78px;height:78px;border-radius:22px;object-fit:cover;display:block;box-shadow:0 12px 40px rgba(10,132,255,.26);animation:splash-pop .5s cubic-bezier(.2,.8,.3,1.3) both}
-.splash-name{margin-top:20px;font-size:22px;font-weight:700;letter-spacing:1px;color:#1f2329}
-body[data-ui="dark"] .splash-name{color:#e6e8ee}
-.splash-quote{margin-top:26px;font-size:15px;letter-spacing:2px;color:#4a5170;font-family:"Songti SC","SimSun","Source Han Serif SC",Georgia,serif}
-body[data-ui="dark"] .splash-quote{color:#c3c8dd}
-.splash-quote-by{margin-top:8px;font-size:12px;letter-spacing:3px;color:#8a90a8}
-.splash-spinner{display:flex;gap:7px;margin-top:34px;height:8px;align-items:center}
-.splash-spinner span{width:8px;height:8px;border-radius:50%;background:#0A84FF;animation:splash-dot 1.05s ease-in-out infinite}
+.splash-inner{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:24px}
+.splash-mark{width:72px;height:72px;border-radius:0;object-fit:cover;display:block;box-shadow:none;animation:splash-pop .4s ease both}
+.splash-name{margin-top:18px;font-size:34px;font-weight:300;letter-spacing:.02em;color:#000000}
+body[data-ui="dark"] .splash-name{color:#FFFFFF}
+.splash-quote{margin-top:22px;font-size:15px;letter-spacing:1px;color:#555;font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+body[data-ui="dark"] .splash-quote{color:#BBB}
+.splash-quote-by{margin-top:6px;font-size:12px;letter-spacing:2px;color:#888}
+.splash-spinner{display:flex;gap:4px;margin-top:30px;height:10px;align-items:center}
+.splash-spinner span{width:10px;height:10px;border-radius:0;background:#0050EF;animation:splash-dot 1.05s ease-in-out infinite}
 .splash-spinner span:nth-child(2){animation-delay:.16s}.splash-spinner span:nth-child(3){animation-delay:.32s}
-.splash-tip{margin-top:16px;font-size:12px;color:#6b7280;letter-spacing:1px}
-@keyframes splash-dot{0%,80%,100%{transform:translateY(0);opacity:.45}40%{transform:translateY(-8px);opacity:1}}
-@keyframes splash-pop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
+.splash-tip{margin-top:14px;font-size:12px;color:#666;letter-spacing:1px}
+@keyframes splash-dot{0%,80%,100%{transform:translateY(0);opacity:.35}40%{transform:translateY(-5px);opacity:1}}
+@keyframes splash-pop{from{transform:translateY(8px);opacity:0}to{transform:translateY(0);opacity:1}}
 </style>
 <link data-page-node-id="HORYcBUmva3FaRHZpA7IDV" href="res/icon.png" rel="icon">
 <link data-page-node-id="sEV77HkNomLZIjxBxYIiE6" href="res/style.css" rel="stylesheet">
 <link href="res/theme-v2.css" rel="stylesheet">
+<link href="res/theme-v3.css" rel="stylesheet">
 </head>
 <body data-page-node-id="gURn42dZj0HUQtjOzMFyvP">
 
@@ -86,8 +87,7 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
   </div>
   <nav data-page-node-id="cXrYewsC5vlfFfwRHoSZPh" class="topnav">
     <button data-page-node-id="2Qoh8KkWUPPwsT6fJuyXOJ" class="nav-item active" data-view="shelf" id="navShelf" title="书架 (Ctrl+1)"><svg class="ico"><use href="#i-shelf"/></svg><span class="lbl">书架</span></button>
-    <button data-page-node-id="Y8oIlfT3knUKFcZhoM2fbt" class="nav-item" data-view="discover" id="navDiscover" title="书库 (Ctrl+2)"><svg class="ico"><use href="#i-discover"/></svg><span class="lbl">书库</span></button>
-    <button class="nav-item" data-view="rss" id="navRss" title="RSS (Ctrl+3)"><svg class="ico"><use href="#i-rss"/></svg><span class="lbl">RSS</span></button>
+    <button class="nav-item" data-view="rss" id="navRss" title="RSS 订阅 (Ctrl+2)"><svg class="ico"><use href="#i-rss"/></svg><span class="lbl">RSS</span></button>
   </nav>
   <div class="top-right">
     <button class="tb" id="btnCommand" title="命令面板 (Ctrl+K)"><svg class="ico"><use href="#i-command"/></svg><span class="lbl">命令面板</span></button>
@@ -111,6 +111,9 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
       <button class="btn" id="btnBadges" title="我的勋章"><svg class="ico sm"><use href="#i-book"/></svg><span class="lbl">我的勋章</span></button>
     </div>
   </div>
+  <!-- 书单（与 RSS 分类共用合集模型）：全部藏书 + 自定义书单 + 新建 -->
+  <div class="shelf-collections" id="shelfCollections"></div>
+  <div class="shelf-collection-info" id="shelfCollectionInfo" hidden></div>
   <!-- 继续阅读：首屏第一对象，点击直接回到上次的句子 -->
   <div class="continue-card" id="continueCard" hidden></div>
   <div class="shelf-section-label" id="shelfSectionLabel">全部藏书</div>
@@ -213,6 +216,7 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
 
 <!--pnid:eEBnhdLRkTOpx3viRfurkj--><!-- ===================== 书库 ===================== -->
 <main data-page-node-id="ZTkO9E2QbsKwi9wo79V46z" class="view" id="view-discover">
+  <div class="discover-back"><button class="btn ghost" id="btnDiscoverBack"><svg class="ico sm"><use href="#i-back"/></svg><span class="lbl">返回书架</span></button></div>
   <div data-page-node-id="T77brxdDoaJYtk1HIikP3M" class="discover-head">
     <div data-page-node-id="txGdCp6Fq2OYwJqIwGQ5a6">
       <h1 data-page-node-id="0PIps9zcRxavGf6UILuF4t"><!--pnid:19hNd5DFHexj9iLwVMzPqg-->书库</h1>
@@ -237,16 +241,16 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
 <main class="view" id="view-rss">
   <div class="rss-layout" id="rssLayout">
     <aside class="rss-sidebar" id="rssSidebar">
-      <div class="side-head"><strong>分类</strong><button class="tb sq" id="btnRssManageCategory" title="管理分类与订阅源归类"><svg class="ico sm"><use href="#i-settings"/></svg></button></div>
+      <div class="side-head"><strong>分类</strong><button class="tb text-add" id="btnRssAddCategory" title="新建分类"><svg class="ico sm"><use href="#i-plus"/></svg><span class="lbl">新建分类</span></button></div>
       <div class="rss-cat-list" id="rssCategoryList"></div>
-      <div class="side-head rss-side-sep"><strong>订阅源</strong><button class="tb sq" id="btnRssAddFeed" title="添加订阅源"><svg class="ico sm"><use href="#i-plus"/></svg></button></div>
+      <div class="side-head rss-side-sep"><strong>订阅源</strong><button class="tb text-add" id="btnRssAddFeed" title="添加订阅源"><svg class="ico sm"><use href="#i-plus"/></svg><span class="lbl">添加订阅源</span></button></div>
       <div class="rss-feed-list" id="rssFeedList"></div>
       <div class="side-foot"><button class="tb" id="btnRssRefresh"><svg class="ico sm"><use href="#i-refresh"/></svg><span class="lbl">刷新全部</span></button></div>
     </aside>
     <section class="rss-main">
       <div class="rss-toolbar">
         <button class="tb" id="btnRssBack" hidden><svg class="ico sm"><use href="#i-back"/></svg><span class="lbl">返回</span></button>
-        <span class="reader-book-title" id="rssTitle">RSS 订阅</span>
+        <div class="rss-title-wrap"><span class="reader-book-title" id="rssTitle">RSS 订阅</span><span class="rss-subtitle" id="rssSubtitle"></span></div>
         <span class="grow"></span>
         <span class="rss-tools" id="rssArticleTools" hidden>
           <button class="tb" id="btnRssReadAloud" title="语音朗读本篇 (Ctrl+R)"><svg class="ico sm"><use href="#i-volume"/></svg><span class="lbl">朗读</span></button>
@@ -312,8 +316,9 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
         </div>
       </div>
       <div class="setting-row"><label>启动行为</label><label class="switch"><input id="setAutoOpen" type="checkbox"><span>打开时自动回到上次阅读</span></label></div>
-      <div class="setting-row"><label>视觉效果</label><label class="switch"><input id="setReduceTransparency" type="checkbox"><span>降低透明度（磨砂改为实色）</span></label></div>
-      <p class="hint-text">默认跟随系统的「透明效果」设置；网页便携版在本机打开时会自动使用实色。关闭后文字对比度更高、滚动更省电。</p>
+      <div class="setting-sep">主题色</div>
+      <div class="setting-row"><label>强调色</label><div class="accent-palette" id="setAccent"></div></div>
+      <p class="hint-text">Windows Phone 8 标准 20 色。强调色用于导航选中、按钮、分类色块与重点文字；浅色为白底黑字，深色为纯黑底白字。</p>
       <div class="setting-sep" id="sepDesktop">开机启动与托盘（仅 Windows 桌面版）</div>
       <div class="setting-row" id="rowAutostart"><label>开机自动启动</label><label class="switch"><input id="setAutostart" type="checkbox"><span>登录 Windows 后自动在后台启动</span></label></div>
       <div class="setting-row" id="rowMinimizeTray"><label>关闭窗口时驻留托盘</label><label class="switch"><input id="setMinimizeTray" type="checkbox"><span>点 × 隐藏到托盘，不退出应用</span></label></div>
@@ -334,7 +339,7 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
       <div class="setting-row" id="rowMotivation"><label>劝学提醒</label><label class="switch"><input id="setMotivation" type="checkbox"><span>超过 12 小时没读书时，白天提醒一句</span></label></div>
       <p class="hint-text" id="hintMotivation">只在 8:00–22:00 提醒，每天最多一条；看 RSS 不计入阅读。勋章按阅读时长、读完本数、页数累计，可在书架「我的勋章」查看。仅统计读书，不上传任何数据。</p>
       <div class="setting-sep">键盘</div>
-      <p class="hint-text">Ctrl+K 打开命令面板，可以搜索并到达全部功能；Ctrl+1 / 2 / 3 切换书架 / 书库 / RSS；F9 进入专注阅读（再按一次退出）。</p>
+      <p class="hint-text">Ctrl+K 打开命令面板，可以搜索并到达全部功能；Ctrl+1 / 2 切换书架 / RSS（书库在书架里进入）；F9 进入专注阅读（再按一次退出）。</p>
     </div>
 
     <!-- ============ 分区 3：AI 翻译 ============ -->
@@ -420,27 +425,60 @@ body[data-ui="dark"] .splash-quote{color:#c3c8dd}
     <input id="rssFeedUrl" type="text" placeholder="https://example.com/feed.xml">
     <label class="field-label">名称（可选，留空则自动读取）</label>
     <input id="rssFeedName" type="text" placeholder="例如：少数派">
-    <label class="field-label">归入分类</label>
-    <select id="rssFeedCategory"></select>
-    <p class="hint-text">支持 RSS 2.0 / Atom / RDF。添加后会自动抓取一次。分类可在左栏的分类设置按钮里管理。</p>
+    <label class="field-label">归入分类（可多选，留空即「未分类」）</label>
+    <div id="rssFeedCats" class="check-grid"></div>
+    <p class="hint-text">支持 RSS 2.0 / Atom / RDF。添加后会自动抓取一次。同一个源可以同时属于多个分类；分类可随时在左栏改名、编辑或删除。</p>
   </div>
   <div class="dlg-foot"><button class="btn" data-close>取消</button><button class="btn primary" id="btnRssFeedSave">添加</button></div>
 </div>
 
-<div class="dialog" hidden id="dlgRssCategory">
-  <div class="dlg-head"><strong>管理分类与订阅源</strong><button class="tb sq" data-close>×</button></div>
+<!-- 合集编辑：RSS 分类与书单共用（名称 / 简介 / 封面 / 色块） -->
+<div class="dialog" hidden id="dlgCollection">
+  <div class="dlg-head"><strong id="dlgCollectionTitle">编辑合集</strong><button class="tb sq" data-close>×</button></div>
   <div class="dlg-body">
-    <p class="hint-text">所有分类都可新建、改名、删除（包括预置分类）。删除分类不会删订阅源，只会把它们移回「未分类」；在订阅源列表点 ☆ 可标为 ★推荐，优先在今日头条出现。</p>
-    <div class="rss-cat-add">
-      <input id="rssCatNew" type="text" placeholder="新分类名称">
-      <button class="btn" id="btnRssCatAdd">新建</button>
+    <label class="field-label">名称</label>
+    <input id="colName" type="text" maxlength="30" placeholder="最多 30 个字">
+    <label class="field-label">一句简介（可选）</label>
+    <input id="colNote" type="text" maxlength="60" placeholder="例如：每天早上的科技新闻">
+    <label class="field-label">封面（可选，不选则使用色块）</label>
+    <div class="col-cover-row">
+      <div class="col-cover-preview" id="colCoverPreview"></div>
+      <button class="btn ghost" id="btnColCover" type="button">选择图片…</button>
+      <button class="btn ghost" id="btnColCoverClear" type="button">移除封面</button>
+      <input type="file" id="colCoverFile" accept="image/*" hidden>
     </div>
-    <div class="rss-cat-manage" id="rssCatManage"></div>
-    <div class="setting-sep">订阅源归类</div>
-    <div class="rss-cat-feeds" id="rssCatFeeds"></div>
+    <label class="field-label">色块</label>
+    <div class="accent-palette" id="colPalette"></div>
+    <p class="hint-text">封面和简介会显示在分类 / 书单标题旁，方便像歌单一样区分它们。</p>
+  </div>
+  <div class="dlg-foot"><button class="btn" data-close>取消</button><button class="btn primary" id="btnColSave">保存</button></div>
+</div>
+
+<!-- 把书加入书单（多选） -->
+<div class="dialog small" hidden id="dlgBooklistPick">
+  <div class="dlg-head"><strong id="booklistPickTitle">加入书单</strong><button class="tb sq" data-close>×</button></div>
+  <div class="dlg-body">
+    <div id="booklistPickList" class="check-grid"></div>
+    <div class="rss-cat-add">
+      <input id="booklistPickNew" type="text" maxlength="30" placeholder="新建书单…">
+      <button class="btn" id="btnBooklistPickAdd" type="button">新建</button>
+    </div>
+    <p class="hint-text">一本书可以同时放进多个书单，就像一首歌可以出现在多个歌单。</p>
   </div>
   <div class="dlg-foot"><button class="btn primary" data-close>完成</button></div>
 </div>
+
+<!-- 重命名书籍 -->
+<div class="dialog small" hidden id="dlgRenameBook">
+  <div class="dlg-head"><strong>重命名书籍</strong><button class="tb sq" data-close>×</button></div>
+  <div class="dlg-body">
+    <input id="renameBookInput" type="text" maxlength="80" placeholder="书名">
+  </div>
+  <div class="dlg-foot"><button class="btn" data-close>取消</button><button class="btn primary" id="btnRenameBookSave">保存</button></div>
+</div>
+
+<!-- 通用右键 / ⋯ 菜单 -->
+<div id="ctxMenu" class="ctx-menu" hidden></div>
 
 <div data-page-node-id="QtHWnRrwWKKKChlb0bhNlM" class="dialog wide" hidden id="dlgDetail">
   <div data-page-node-id="KnA2WjCk1uXGzbg7aO6v1H" class="dlg-head"><strong data-page-node-id="hwUpLbx49H4ki0ewM42guq" id="detailTitle"><!--pnid:eBGufO3kIiF23fjEkbTbYG-->书籍详情</strong><button data-page-node-id="Ms7AJGL5zqcA3qHJ0mB99a" class="tb sq" data-close><!--pnid:RYuHzalTczETPZsubxyqOb-->×</button></div>

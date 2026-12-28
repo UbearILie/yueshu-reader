@@ -1,11 +1,10 @@
 package com.latiao.reader.ui.rss
-import com.latiao.reader.ui.theme.bouncyClickable
-import com.latiao.reader.ui.theme.PressIconButton
-import com.latiao.reader.ui.theme.PressTextButton
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,27 +24,17 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -53,24 +42,22 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,20 +65,23 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.latiao.reader.ReaderApplication
+import com.latiao.reader.data.collections.CollectionItem
 import com.latiao.reader.data.rss.RssArticle
-import com.latiao.reader.data.rss.RssCatalog
 import com.latiao.reader.data.rss.RssFeed
+import com.latiao.reader.ui.common.CollectionEditDialog
+import com.latiao.reader.ui.common.CollectionSwatch
 import com.latiao.reader.ui.common.RemoteImage
-import com.latiao.reader.ui.settings.SettingsSheet
 import com.latiao.reader.ui.theme.LocalMetroColors
 import com.latiao.reader.ui.theme.MetroChip
 import com.latiao.reader.ui.theme.MetroPageHeader
 import com.latiao.reader.ui.theme.MetroPalette
 import com.latiao.reader.ui.theme.MetroSquareButton
+import com.latiao.reader.ui.theme.PressIconButton
+import com.latiao.reader.ui.theme.PressTextButton
+import com.latiao.reader.ui.theme.bouncyClickable
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RssListScreen(
     vm: RssViewModel,
@@ -124,8 +114,14 @@ fun RssListScreen(
 
     val feedTitleOf: (Long) -> String = { id -> feeds.firstOrNull { it.id == id }?.title ?: "RSS" }
     val categoryOf: (Long) -> String = { id ->
-        feeds.firstOrNull { it.id == id }?.category ?: RssCatalog.UNCATEGORIZED
+        feeds.firstOrNull { it.id == id }?.category ?: "未分类"
     }
+    val categoryColorOf: (Long) -> Color = { id ->
+        val f = feeds.firstOrNull { it.id == id }
+        val hex = f?.color.orEmpty()
+        if (hex.isNotBlank()) MetroPalette.parseHex(hex) else MetroPalette.forCategory(f?.category ?: "未分类")
+    }
+    val selectedCategoryName = categories.firstOrNull { it.id == selectedCategory }?.name
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -159,7 +155,7 @@ fun RssListScreen(
                 }
             )
 
-            // 第一排：分类（内置七类 + 用户自定义）—— Metro 方形实底 chip
+            // 第一排：分类（rss 合集）—— 一个源可属于多个分类
             Row(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
@@ -172,16 +168,16 @@ fun RssListScreen(
                 }
                 MetroChip("★ 推荐", recommendedOnly) { vm.toggleRecommendedOnly() }
                 categories.forEach { cat ->
-                    MetroChip(cat, selectedCategory == cat) {
-                        vm.selectCategory(if (selectedCategory == cat) null else cat)
+                    MetroChip(cat.name, selectedCategory == cat.id) {
+                        vm.selectCategory(if (selectedCategory == cat.id) null else cat.id)
                     }
                 }
                 MetroChip("＋ 管理", false) { vm.openFeedManager() }
             }
 
-            // 第二排：订阅源（选了分类时只显示该分类下的源）
+            // 第二排：订阅源（选了分类时显示属于该分类的所有源，多归属也在这里体现）
             val visibleFeeds = if (selectedCategory == null) feeds
-            else feeds.filter { it.category == selectedCategory }
+            else feeds.filter { selectedCategory in it.collectionIds }
             Row(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
@@ -194,6 +190,16 @@ fun RssListScreen(
                     MetroChip(f.title, selected == f.id) { vm.selectFeed(f.id) }
                 }
                 MetroChip("＋ 订阅", false) { vm.openFeedManager() }
+            }
+
+            if (selectedCategoryName != null) {
+                val note = categories.firstOrNull { it.id == selectedCategory }?.note.orEmpty()
+                Text(
+                    listOf(selectedCategoryName, note).filter { it.isNotBlank() }.joinToString("  ·  "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                )
             }
 
             if (ui.refreshing) {
@@ -215,7 +221,7 @@ fun RssListScreen(
                         val tip = when {
                             feeds.isEmpty() -> "还没有订阅源"
                             recommendedOnly -> "还没有标为★推荐的订阅源"
-                            selectedCategory != null -> "「$selectedCategory」下还没有文章"
+                            selectedCategoryName != null -> "「$selectedCategoryName」下还没有文章"
                             else -> "这个源还没有文章"
                         }
                         Text(tip, style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -231,8 +237,7 @@ fun RssListScreen(
                 return@Column
             }
 
-            // 双列错落信息流（小红书式概览），但每张卡片都是 Metro 硬边纯色磁贴：
-            // 大图 / 纯色占位 + 实底分类标签 + Light 标题，没有圆角、阴影和描边。
+            // 双列错落信息流：每张卡片都是 Metro 硬边纯色磁贴
             LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Fixed(2),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -245,6 +250,7 @@ fun RssListScreen(
                         article = a,
                         feedTitle = feedTitleOf(a.feedId),
                         category = categoryOf(a.feedId),
+                        categoryColor = categoryColorOf(a.feedId),
                         recommended = feeds.firstOrNull { it.id == a.feedId }?.recommended == true,
                         onClick = { vm.markRead(a.id); onOpenArticle(a.id) }
                     )
@@ -256,38 +262,26 @@ fun RssListScreen(
     if (vm.showFeedManager) {
         ModalBottomSheet(onDismissRequest = vm::closeFeedManager) {
             FeedManager(
+                vm = vm,
                 feeds = feeds,
-                categories = categories,
-                isBuiltin = vm::isBuiltinCategory,
-                onToggle = { id, enabled -> vm.setFeedEnabled(id, enabled) },
-                onDelete = { id -> vm.deleteFeed(id) },
-                onAdd = { title, url, category, cb -> vm.addFeed(title, url, category, cb) },
-                onSetCategory = { id, c -> vm.setFeedCategory(id, c) },
-                onSetRecommended = { id, on -> vm.setFeedRecommended(id, on) },
-                onAddCategory = vm::addCategory,
-                onRenameCategory = vm::renameCategory,
-                onRemoveCategory = vm::removeCategory
+                categories = categories
             )
         }
     }
-    // 设置面板统一由 AppNav 的底栏第 4 项拉起，这里不再自己弹一份
 }
 
-/**
- * Metro 信息流卡片：图片在上、文字在下，2dp 硬缝分隔。
- * 没有头图的条目不是空白，而是退化成一块分类色磁贴 —— 这正是 WP 磁贴的语义。
- */
+/** Metro 信息流卡片：没有头图时退化成分类色磁贴 */
 @Composable
 private fun MetroFeedCard(
     article: RssArticle,
     feedTitle: String,
     category: String,
+    categoryColor: Color,
     recommended: Boolean,
     onClick: () -> Unit
 ) {
     val c = LocalMetroColors.current
-    val tileColor = MetroPalette.forCategory(category)
-    // 按 id 稳定地错开图片高度，制造瀑布感；同一篇滚回来高度不变
+    val tileColor = categoryColor
     val ratio = when ((article.id % 4).toInt()) {
         0 -> 1.05f
         1 -> 0.82f
@@ -316,7 +310,6 @@ private fun MetroFeedCard(
                 modifier = Modifier.fillMaxSize(),
                 contentDescription = article.title
             )
-            // 左上角：分类实底标签
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -374,31 +367,30 @@ private fun MetroFeedCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class CollectionTarget(val existing: CollectionItem?)
+
+/**
+ * 订阅与分类管理（v3 方案 A：就地操作）
+ * - 常态：列表项只展示信息 + ★推荐；删除等破坏性操作收在「⋯」菜单里并二次确认；
+ * - 点顶部「编辑」进入编辑态：分类行出现拖拽手柄（排序），可拖动调整顺序；
+ * - 新建分类 / 添加订阅源用明确文字按钮；表单全部走应用内对话框。
+ */
 @Composable
 private fun FeedManager(
+    vm: RssViewModel,
     feeds: List<RssFeed>,
-    categories: List<String>,
-    isBuiltin: (String) -> Boolean,
-    onToggle: (Long, Boolean) -> Unit,
-    onDelete: (Long) -> Unit,
-    onAdd: (String, String, String, (Boolean, String) -> Unit) -> Unit,
-    onSetCategory: (Long, String) -> Unit,
-    onSetRecommended: (Long, Boolean) -> Unit,
-    onAddCategory: (String) -> Unit,
-    onRenameCategory: (String, String) -> Unit,
-    onRemoveCategory: (String) -> Unit
+    categories: List<CollectionItem>
 ) {
-    var title by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
+    val c = LocalMetroColors.current
+    var editMode by remember { mutableStateOf(false) }
     var tip by remember { mutableStateOf<String?>(null) }
-    var newCategory by remember { mutableStateOf("") }
-    var addCategory by remember { mutableStateOf<String?>(null) }
-    var renameTarget by remember { mutableStateOf<String?>(null) }
-    var renameValue by remember { mutableStateOf("") }
-
-    // 可选分类：全部内置 + 自定义 + 未分类
-    val categoryOptions = remember(categories) { categories + RssCatalog.UNCATEGORIZED }
+    var showAddFeed by remember { mutableStateOf(false) }
+    var collectionDialog by remember { mutableStateOf<CollectionTarget?>(null) }
+    var renameFeedTarget by remember { mutableStateOf<RssFeed?>(null) }
+    var deleteFeedTarget by remember { mutableStateOf<RssFeed?>(null) }
+    var pickFeedTarget by remember { mutableStateOf<RssFeed?>(null) }
+    var renameColTarget by remember { mutableStateOf<CollectionItem?>(null) }
+    var deleteColTarget by remember { mutableStateOf<CollectionItem?>(null) }
 
     Column(
         modifier = Modifier
@@ -407,202 +399,437 @@ private fun FeedManager(
             .padding(horizontal = 16.dp)
             .padding(bottom = 28.dp)
     ) {
-        Text("分类管理", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("订阅与分类管理", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            PressTextButton(onClick = { editMode = !editMode }) { Text(if (editMode) "完成" else "编辑") }
+        }
         Text(
-            "所有分类都可新建、改名、删除（包括预置分类）。删除分类不会删订阅源，只会把它们移回「未分类」；给订阅源点「★ 推荐」可让它优先出现在头条。",
+            if (editMode) "拖动分类左侧的 ≡ 可以调整顺序；点「⋯」可编辑资料、改名或删除分类。"
+            else "所有分类都可编辑资料（封面 / 简介 / 色块）、改名和删除；一个订阅源可同时属于多个分类。点「编辑」可调整分类顺序。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(8.dp))
+
+        // ---------------- 分类 ----------------
+        Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = newCategory,
-                onValueChange = { newCategory = it },
-                label = { Text("新分类名称") },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            PressTextButton(onClick = {
-                if (newCategory.isNotBlank()) {
-                    onAddCategory(newCategory)
-                    newCategory = ""
-                }
-            }) { Text("新建") }
+            Text("分类", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            PressTextButton(onClick = { collectionDialog = CollectionTarget(null) }) { Text("＋ 新建分类") }
         }
-        Spacer(Modifier.height(6.dp))
-        categories.forEach { c ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    c,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f)
+        if (categories.isEmpty()) {
+            Text(
+                "还没有分类。点「＋ 新建分类」创建；订阅源仍可先放在「未分类」。",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted
+            )
+        }
+        categories.forEach { col ->
+            key(col.id) {
+                CategoryManagerRow(
+                    item = col,
+                    count = feeds.count { col.id in it.collectionIds },
+                    index = categories.indexOf(col),
+                    total = categories.size,
+                    editMode = editMode,
+                    onMove = { dir -> vm.moveCollection(col.id, dir) },
+                    onEdit = { collectionDialog = CollectionTarget(col) },
+                    onRename = { renameColTarget = col },
+                    onDelete = { deleteColTarget = col }
                 )
-                Text(
-                    if (isBuiltin(c)) "预置" else "自定义",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.width(6.dp))
-                PressIconButton(onClick = {
-                    renameTarget = c; renameValue = c
-                }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "重命名分类", modifier = Modifier.size(17.dp))
-                }
-                PressIconButton(onClick = { onRemoveCategory(c) }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "删除分类", modifier = Modifier.size(17.dp))
-                }
             }
         }
 
+        // ---------------- 订阅源 ----------------
         Spacer(Modifier.height(16.dp))
-        Text("已添加的订阅源", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("订阅源", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            PressTextButton(onClick = { showAddFeed = true }) { Text("＋ 添加订阅源") }
+        }
         if (feeds.isEmpty()) {
             Text(
-                "还没有订阅源，在下面添加 RSS 地址",
+                "还没有订阅源，点「＋ 添加订阅源」填 RSS 地址。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = c.muted
             )
         }
         feeds.forEach { f ->
-            var catMenu by remember(f.id) { mutableStateOf(false) }
+            var menu by remember(f.id) { mutableStateOf(false) }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val catNames = categories.filter { it.id in f.collectionIds }.map { it.name }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(f.title, style = MaterialTheme.typography.bodyMedium)
+                    Text(f.title, style = MaterialTheme.typography.bodyMedium, color = c.text)
                     Text(
-                        f.url,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        f.url, style = MaterialTheme.typography.labelSmall, color = c.muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (catNames.isEmpty()) "未分类" else catNames.joinToString("  ·  "),
+                        style = MaterialTheme.typography.labelSmall, color = c.accent,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     if (f.lastError.isNotBlank()) {
                         Text(
-                            f.lastError,
-                            style = MaterialTheme.typography.labelSmall,
+                            f.lastError, style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    // 点这里改分类
-                    Box {
-                        PressTextButton(onClick = { catMenu = true }) {
-                            Text(
-                                "分类：${f.category}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                        DropdownMenu(expanded = catMenu, onDismissRequest = { catMenu = false }) {
-                            categoryOptions.forEach { c ->
-                                DropdownMenuItem(
-                                    text = { Text(c) },
-                                    onClick = { catMenu = false; onSetCategory(f.id, c) }
-                                )
-                            }
-                        }
-                    }
                 }
-                PressIconButton(onClick = { onSetRecommended(f.id, !f.recommended) }) {
+                // ★ 推荐保留原位
+                PressIconButton(onClick = { vm.setFeedRecommended(f.id, !f.recommended) }) {
                     Text(
                         if (f.recommended) "★" else "☆",
-                        color = if (f.recommended) Color(0xFFE8A838)
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (f.recommended) Color(0xFFF0A30A) else c.muted,
                         fontSize = 18.sp
                     )
                 }
-                Switch(checked = f.enabled, onCheckedChange = { onToggle(f.id, it) })
-                PressIconButton(onClick = { onDelete(f.id) }) {
-                    Icon(Icons.Default.Delete, contentDescription = "删除")
+                // 其余操作（重命名 / 所属分类 / 启停 / 删除）收进「⋯」
+                Box {
+                    PressIconButton(onClick = { menu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多操作", tint = c.muted)
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("重命名") },
+                            onClick = { menu = false; renameFeedTarget = f }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("所属分类…") },
+                            onClick = { menu = false; pickFeedTarget = f }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (f.enabled) "停用这个源" else "启用这个源") },
+                            onClick = { menu = false; vm.setFeedEnabled(f.id, !f.enabled) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除订阅源", color = MaterialTheme.colorScheme.error) },
+                            onClick = { menu = false; deleteFeedTarget = f }
+                        )
+                    }
                 }
             }
         }
-
-        Spacer(Modifier.height(14.dp))
-        Text("添加订阅源", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
-        OutlinedTextField(
-            value = title,
-            onValueChange = { title = it },
-            label = { Text("名称（可选）") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("RSS 地址") },
-            singleLine = true,
-            placeholder = { Text("https://example.com/feed.xml") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        // 添加时选分类
-        var addMenu by remember { mutableStateOf(false) }
-        Box {
-            PressTextButton(onClick = { addMenu = true }) {
-                Text("归入分类：${addCategory ?: RssCatalog.UNCATEGORIZED}")
-                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
-            DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                categoryOptions.forEach { c ->
-                    DropdownMenuItem(
-                        text = { Text(c) },
-                        onClick = { addMenu = false; addCategory = c }
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        PressTextButton(
-            onClick = {
-                onAdd(title, url, addCategory ?: RssCatalog.UNCATEGORIZED) { ok, msg ->
-                    tip = msg
-                    if (ok) { title = ""; url = "" }
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("添加并抓取") }
 
         tip?.let {
-            Spacer(Modifier.height(6.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = c.accent)
         }
     }
 
-    // 重命名对话框
-    renameTarget?.let { target ->
+    // ---------------- 对话框们 ----------------
+    if (showAddFeed) {
+        AddFeedDialog(
+            categories = categories,
+            onDismiss = { showAddFeed = false },
+            onAdd = { title, url, ids, cb ->
+                vm.addFeed(title, url, ids) { ok, msg ->
+                    cb(ok, msg)
+                    tip = msg
+                    if (ok) showAddFeed = false
+                }
+            }
+        )
+    }
+
+    collectionDialog?.let { target ->
+        val existing = target.existing
+        CollectionEditDialog(
+            title = if (existing == null) "新建分类" else "编辑分类",
+            initial = existing,
+            onDismiss = { collectionDialog = null },
+            onSave = { name, note, cover, color ->
+                if (existing == null) {
+                    vm.addCollection(name, note, cover, color)
+                } else {
+                    vm.updateCollection(existing.id, name, note, cover, color)
+                }
+                collectionDialog = null
+            }
+        )
+    }
+
+    renameColTarget?.let { col ->
+        var value by remember(col.id) { mutableStateOf(col.name) }
         AlertDialog(
-            onDismissRequest = { renameTarget = null },
+            onDismissRequest = { renameColTarget = null },
             title = { Text("重命名分类") },
             text = {
                 OutlinedTextField(
-                    value = renameValue,
-                    onValueChange = { renameValue = it },
-                    singleLine = true,
-                    label = { Text("新名称") }
+                    value = value, onValueChange = { value = it },
+                    singleLine = true, label = { Text("新名称") }
                 )
             },
             confirmButton = {
                 PressTextButton(onClick = {
-                    if (renameValue.isNotBlank()) onRenameCategory(target, renameValue)
-                    renameTarget = null
+                    if (value.isNotBlank()) vm.renameCollection(col.id, value)
+                    renameColTarget = null
                 }) { Text("确定") }
             },
-            dismissButton = { PressTextButton(onClick = { renameTarget = null }) { Text("取消") } }
+            dismissButton = { PressTextButton(onClick = { renameColTarget = null }) { Text("取消") } }
         )
     }
+
+    deleteColTarget?.let { col ->
+        AlertDialog(
+            onDismissRequest = { deleteColTarget = null },
+            title = { Text("删除分类") },
+            text = { Text("删除「${col.name}」？订阅源不会被删除；如果它还属于其他分类会继续保留，否则退回「未分类」。") },
+            confirmButton = {
+                PressTextButton(onClick = {
+                    vm.removeCollection(col.id)
+                    deleteColTarget = null
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { PressTextButton(onClick = { deleteColTarget = null }) { Text("取消") } }
+        )
+    }
+
+    renameFeedTarget?.let { feed ->
+        var value by remember(feed.id) { mutableStateOf(feed.title) }
+        AlertDialog(
+            onDismissRequest = { renameFeedTarget = null },
+            title = { Text("重命名订阅源") },
+            text = {
+                OutlinedTextField(
+                    value = value, onValueChange = { value = it },
+                    singleLine = true, label = { Text("名称") }
+                )
+            },
+            confirmButton = {
+                PressTextButton(onClick = {
+                    if (value.isNotBlank()) vm.renameFeed(feed.id, value)
+                    renameFeedTarget = null
+                }) { Text("确定") }
+            },
+            dismissButton = { PressTextButton(onClick = { renameFeedTarget = null }) { Text("取消") } }
+        )
+    }
+
+    deleteFeedTarget?.let { feed ->
+        AlertDialog(
+            onDismissRequest = { deleteFeedTarget = null },
+            title = { Text("删除订阅源") },
+            text = { Text("删除「${feed.title}」及其所有文章？此操作不可撤销。") },
+            confirmButton = {
+                PressTextButton(onClick = {
+                    vm.deleteFeed(feed.id)
+                    deleteFeedTarget = null
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { PressTextButton(onClick = { deleteFeedTarget = null }) { Text("取消") } }
+        )
+    }
+
+    pickFeedTarget?.let { picked ->
+        val fresh = feeds.firstOrNull { it.id == picked.id } ?: picked
+        AlertDialog(
+            onDismissRequest = { pickFeedTarget = null },
+            title = { Text("所属分类", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        fresh.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    if (categories.isEmpty()) {
+                        Text("还没有分类，可在管理页新建。", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    }
+                    categories.forEach { col ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bouncyClickable { vm.toggleFeedCollection(fresh.id, col.id) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = col.id in fresh.collectionIds,
+                                onCheckedChange = { vm.toggleFeedCollection(fresh.id, col.id) }
+                            )
+                            CollectionSwatch(col, 22.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(col.name, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "可多选：一个订阅源可以同时属于多个分类。",
+                        style = MaterialTheme.typography.labelSmall, color = c.muted
+                    )
+                }
+            },
+            confirmButton = {
+                PressTextButton(onClick = { pickFeedTarget = null }) { Text("完成") }
+            }
+        )
+    }
+}
+
+/** 管理列表里的分类行：常态只展示；编辑态左侧出现 ≡ 拖拽手柄，右侧 ⋯ 菜单 */
+@Composable
+private fun CategoryManagerRow(
+    item: CollectionItem,
+    count: Int,
+    index: Int,
+    total: Int,
+    editMode: Boolean,
+    onMove: (Int) -> Boolean,
+    onEdit: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val c = LocalMetroColors.current
+    val density = LocalDensity.current
+    val step = with(density) { 56.dp.toPx() }
+    var dragDy by remember(item.id) { mutableStateOf(0f) }
+    var menu by remember(item.id) { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (editMode) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .pointerInput(item.id) {
+                        detectDragGestures(
+                            onDragStart = { dragDy = 0f },
+                            onDrag = { change, drag ->
+                                change.consume()
+                                dragDy += drag.y
+                                if (dragDy > step * 0.7f) {
+                                    if (onMove(1)) dragDy -= step else dragDy = 0f
+                                } else if (dragDy < -step * 0.7f) {
+                                    if (onMove(-1)) dragDy += step else dragDy = 0f
+                                }
+                            },
+                            onDragEnd = { dragDy = 0f },
+                            onDragCancel = { dragDy = 0f }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) { Text("≡", fontSize = 20.sp, color = c.muted) }
+        }
+        CollectionSwatch(item, 30.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.name, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = listOf(
+                item.note.takeIf { it.isNotBlank() }.orEmpty(),
+                "$count 个源"
+            ).filter { it.isNotBlank() }.joinToString("  ·  ")
+            Text(sub, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (editMode) {
+            Box {
+                PressIconButton(onClick = { menu = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "分类操作", tint = c.muted)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("编辑资料（封面 / 简介 / 色块）") }, onClick = { menu = false; onEdit() })
+                    DropdownMenuItem(text = { Text("重命名") }, onClick = { menu = false; onRename() })
+                    DropdownMenuItem(
+                        text = { Text("上移", color = if (index <= 0) c.muted else c.text) },
+                        enabled = index > 0,
+                        onClick = { menu = false; onMove(-1) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("下移", color = if (index >= total - 1) c.muted else c.text) },
+                        enabled = index < total - 1,
+                        onClick = { menu = false; onMove(1) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("删除分类", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menu = false; onDelete() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 添加订阅源：名称 / 地址 / 多选分类（应用内对话框） */
+@Composable
+private fun AddFeedDialog(
+    categories: List<CollectionItem>,
+    onDismiss: () -> Unit,
+    onAdd: (String, String, List<String>, (Boolean, String) -> Unit) -> Unit
+) {
+    val c = LocalMetroColors.current
+    var title by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("添加订阅源") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = title, onValueChange = { title = it },
+                    label = { Text("名称（可选）") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = url, onValueChange = { url = it },
+                    label = { Text("RSS 地址") }, singleLine = true,
+                    placeholder = { Text("https://example.com/feed.xml") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("归入分类（可多选，留空即未分类）", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(4.dp))
+                if (categories.isEmpty()) {
+                    Text("还没有分类，添加后可在管理页新建分类并归类。", style = MaterialTheme.typography.labelSmall, color = c.muted)
+                }
+                categories.forEach { col ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bouncyClickable {
+                                selected = if (col.id in selected) selected - col.id else selected + col.id
+                            }
+                            .padding(vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = col.id in selected,
+                            onCheckedChange = { on ->
+                                selected = if (on) selected + col.id else selected - col.id
+                            }
+                        )
+                        CollectionSwatch(col, 22.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(col.name, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                error?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            PressTextButton(onClick = {
+                if (url.isBlank()) { error = "请填写 RSS 地址"; return@PressTextButton }
+                onAdd(title, url, selected.toList()) { ok, msg ->
+                    if (ok) onDismiss() else error = msg
+                }
+            }) { Text("添加并抓取") }
+        },
+        dismissButton = { PressTextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }
 
 private fun formatTime(ts: Long): String {

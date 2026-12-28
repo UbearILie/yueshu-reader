@@ -51,11 +51,14 @@ data class TranslateCacheEntity(
     val hits: Int = 0
 )
 
-/** category 由 RssCategoryStore 注入，Room 实体里没有这一列 */
+/** category / recommended / collectionIds / color 由 CollectionsStore 注入，Room 实体里没有这些列 */
 fun RssFeedEntity.toModel(
     category: String = RssCatalog.UNCATEGORIZED,
-    recommended: Boolean = false
-) = RssFeed(id, title, url, siteUrl, description, enabled, addedAt, lastFetchedAt, lastError, category, recommended)
+    recommended: Boolean = false,
+    collectionIds: List<String> = emptyList(),
+    color: String = ""
+) = RssFeed(id, title, url, siteUrl, description, enabled, addedAt, lastFetchedAt, lastError,
+    category, recommended, collectionIds, color)
 fun RssFeed.toEntity() = RssFeedEntity(id, title, url, siteUrl, description, enabled, addedAt, lastFetchedAt, lastError)
 
 fun RssArticleEntity.toModel() = RssArticle(

@@ -1,5 +1,6 @@
 package com.latiao.reader.data.rss
 
+import com.latiao.reader.data.collections.CollectionsStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -20,24 +21,27 @@ data class RefreshResult(
  */
 class RssRepository(
     private val db: RssDatabase,
-    val catalog: RssCategoryStore,
+    val collections: CollectionsStore,
     val images: RssImageStore
 ) {
 
     private val dao = db.rssDao()
 
-    /** 订阅源 Flow 与分类/推荐存储重组：分类或推荐一改动，UI 立即拿到最新列表 */
-    val feeds: Flow<List<RssFeed>> = combine(dao.feedsFlow(), catalog.state) { list, _ ->
-        list.map {
-            it.toModel(
-                category = catalog.categoryOf(it.url),
-                recommended = catalog.isRecommended(it.url)
+    /** 订阅源 Flow 与合集存储重组：分类 / 推荐 / 多归属一改动，UI 立即拿到最新列表 */
+    val feeds: Flow<List<RssFeed>> = combine(dao.feedsFlow(), collections.state) { list, st ->
+        val rssCols = st.collections.filter { it.kind == CollectionsStore.KIND_RSS }
+            .sortedBy { it.order }.associateBy { it.id }
+        list.map { e ->
+            val ids = (st.rssLinks[e.url.trim()] ?: emptyList()).filter { rssCols.containsKey(it) }
+            val first = ids.firstOrNull()?.let { rssCols[it] }
+            e.toModel(
+                category = first?.name ?: RssCatalog.UNCATEGORIZED,
+                recommended = e.url.trim() in st.recommended,
+                collectionIds = ids,
+                color = first?.color ?: ""
             )
         }
     }
-
-    /** 分类列表（内置 + 自定义）随存储变化 */
-    val categories: Flow<List<String>> = catalog.state.map { catalog.categories() }
 
     /** feedId = 0 表示全部源；头图 URL 由独立轻量存储注入，Room 表不加列 */
     fun articles(feedId: Long = 0L): Flow<List<RssArticle>> =
@@ -48,28 +52,42 @@ class RssRepository(
     fun articleFlow(id: Long): Flow<RssArticle?> =
         dao.articleFlow(id).map { it?.let { e -> images.decorate(e.toModel()) } }
 
-    /** 添加订阅源；标题留空时用域名占位，刷新后由 feed 自身标题补全 */
-    suspend fun addFeed(title: String, url: String, category: String = RssCatalog.UNCATEGORIZED): Long {
+    /** 添加订阅源；标题留空时用域名占位，刷新后由 feed 自身标题补全；可同时归入多个分类 */
+    suspend fun addFeed(title: String, url: String, collectionIds: List<String> = emptyList()): Long {
         val u = url.trim()
         require(u.startsWith("http://") || u.startsWith("https://")) { "地址要以 http:// 或 https:// 开头" }
         val name = title.trim().ifBlank { hostOf(u) }
         val id = dao.insertFeed(RssFeed(title = name, url = u).toEntity())
-        catalog.assign(u, category)
+        collections.setLinks(CollectionsStore.KIND_RSS, u, collectionIds)
         return id
     }
 
-    suspend fun setFeedCategory(id: Long, category: String) {
+    /** 改名订阅源（就地重命名，不改 URL 与文章） */
+    suspend fun renameFeed(id: Long, title: String): Boolean {
+        val name = title.trim()
+        if (name.isEmpty()) return false
+        val e = dao.feed(id) ?: return false
+        dao.updateFeed(e.copy(title = name))
+        return true
+    }
+
+    suspend fun setFeedCollections(id: Long, collectionIds: List<String>) {
         val e = dao.feed(id) ?: return
-        catalog.assign(e.url, category)
+        collections.setLinks(CollectionsStore.KIND_RSS, e.url, collectionIds)
+    }
+
+    suspend fun toggleFeedCollection(id: Long, collectionId: String) {
+        val e = dao.feed(id) ?: return
+        collections.toggleLink(CollectionsStore.KIND_RSS, e.url, collectionId)
     }
 
     suspend fun setFeedRecommended(id: Long, on: Boolean) {
         val e = dao.feed(id) ?: return
-        catalog.setRecommended(e.url, on)
+        collections.setRecommended(e.url, on)
     }
 
     suspend fun deleteFeed(id: Long) {
-        dao.feed(id)?.let { catalog.clearFor(it.url) }
+        dao.feed(id)?.let { collections.clearForRss(it.url) }
         images.clearForFeed(id)
         images.flush()
         dao.deleteArticlesOfFeed(id)
@@ -83,16 +101,13 @@ class RssRepository(
      * - seed 完成后写版本号，用户删掉的默认源不会被重新加回来。
      */
     suspend fun seedDefaults(): Int {
-        val seeded = catalog.seededVersion()
-        if (seeded >= RssCatalog.DEFAULTS_VERSION) {
-            // 仍补一次分类映射，覆盖「升级前已装、但分类文件被清掉」的情况
-            RssCatalog.DEFAULT_FEEDS.forEach { catalog.assignIfAbsent(it.url, it.category) }
-            return 0
-        }
+        val seeded = collections.seededVersion()
+        if (seeded >= RssCatalog.DEFAULTS_VERSION) return 0
         val existing = dao.feeds().map { it.url.trim() }.toHashSet()
         var added = 0
         RssCatalog.DEFAULT_FEEDS.forEach { d ->
-            catalog.assignIfAbsent(d.url, d.category)
+            // 只在合集里还存在同名分类时才归入；用户删过的分类（模板）不会复活
+            val col = collections.collectionByName(CollectionsStore.KIND_RSS, d.category)
             if (d.since > seeded && d.url.trim() !in existing) {
                 dao.insertFeed(
                     RssFeed(title = d.title, url = d.url, siteUrl = d.siteUrl).toEntity()
@@ -100,8 +115,9 @@ class RssRepository(
                 existing.add(d.url.trim())
                 added++
             }
+            if (col != null) collections.linkIfAbsent(CollectionsStore.KIND_RSS, d.url, col.id)
         }
-        catalog.markSeeded(RssCatalog.DEFAULTS_VERSION)
+        collections.markSeeded(RssCatalog.DEFAULTS_VERSION)
         return added
     }
 

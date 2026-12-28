@@ -17,34 +17,10 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   };
-  var LS_GLASS = 'ys_ui_transparency';   // 'off' | 'on' | 未设置 = 跟随系统
   var LS_PANE = 'ys_settings_pane';
 
   function Store() { return window.Store || (window.__reader && window.__reader.Store) || null; }
   function reader() { return window.__reader || null; }
-
-  /* ---------------------------------------------------------------- 降级 */
-  function systemWantsOpaque() {
-    try {
-      if (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches) return true;
-    } catch (e) { /* ignore */ }
-    // Web 便携版 file:// 下磨砂不可靠，一律实色，避免半透明破面
-    if (location.protocol === 'file:') return true;
-    return false;
-  }
-  function applyGlass() {
-    var pref = null;
-    try { pref = localStorage.getItem(LS_GLASS); } catch (e) { /* ignore */ }
-    var off = pref === 'off' || (pref !== 'on' && systemWantsOpaque());
-    document.body.dataset.glass = off ? 'off' : 'on';
-    var box = $('#setReduceTransparency');
-    if (box) box.checked = off;
-    return off;
-  }
-  function setGlassPref(off) {
-    try { localStorage.setItem(LS_GLASS, off ? 'off' : 'on'); } catch (e) { /* ignore */ }
-    applyGlass();
-  }
 
   /* ------------------------------------------------------------ 专注阅读态 */
   function toggleFocus(force) {
@@ -68,8 +44,6 @@
     var last = 'reading';
     try { last = localStorage.getItem(LS_PANE) || 'reading'; } catch (e) { /* ignore */ }
     showPane(last);
-    var box = $('#setReduceTransparency');
-    if (box) box.onchange = function () { setGlassPref(box.checked); };
   }
 
   /* -------------------------------------------------------------- 命令面板 */
@@ -91,19 +65,19 @@
     { g: '阅读动作', id: 'btnFull', label: '全屏', keys: 'F11', ico: 'i-full' },
     { g: '阅读动作', id: 'btnBackShelf', label: '返回书架', keys: 'Esc', ico: 'i-shelf' },
     { g: '视图', view: 'shelf', label: '前往书架', keys: 'Ctrl+1', ico: 'i-shelf' },
-    { g: '视图', view: 'discover', label: '前往书库', keys: 'Ctrl+2', ico: 'i-discover' },
-    { g: '视图', view: 'rss', label: '前往 RSS 首页', keys: 'Ctrl+3', ico: 'i-rss' },
+    { g: '视图', view: 'rss', label: '前往 RSS', keys: 'Ctrl+2', ico: 'i-rss' },
+    { g: '视图', view: 'discover', label: '打开书库（书架内）', keys: 'Ctrl+Shift+D', ico: 'i-discover' },
     { g: '常用', id: 'btnImport', label: '导入本地书籍', keys: 'Ctrl+O', ico: 'i-import' },
     { g: '常用', id: 'btnViewToggle', label: '书架网格 / 列表切换', keys: '', ico: 'i-grid' },
+    { g: '常用', act: 'newbooklist', label: '新建书单', keys: '', ico: 'i-plus' },
+    { g: '常用', act: 'newrsscat', label: '新建 RSS 分类', keys: '', ico: 'i-plus' },
     { g: '常用', id: 'btnSettings', label: '打开设置', keys: 'Ctrl+,', ico: 'i-settings' },
     { g: '常用', id: 'btnHelp', label: '快捷键一览', keys: 'F1', ico: 'i-help' },
     { g: '常用', id: 'btnRssRefresh', label: '刷新全部 RSS 订阅', keys: '', ico: 'i-refresh' },
-    { g: '常用', id: 'btnRssManageCategory', label: '管理 RSS 分类与归类', keys: '', ico: 'i-settings' },
     { g: '常用', id: 'btnRssAddFeed', label: '添加 RSS 订阅源', keys: '', ico: 'i-plus' },
     { g: '常用', id: 'btnRssTranslate', label: '翻译当前文章', keys: '', ico: 'i-translate' },
     { g: '常用', id: 'btnRssReadAloud', label: '朗读当前文章', keys: '', ico: 'i-volume' },
-    { g: '常用', act: 'focus', label: '进入 / 退出专注阅读', keys: 'F9', ico: 'i-full' },
-    { g: '常用', act: 'glass', label: '切换磨砂 / 实色外观', keys: '', ico: 'i-info' }
+    { g: '常用', act: 'focus', label: '进入 / 退出专注阅读', keys: 'F9', ico: 'i-full' }
   ];
 
   var cmdOpen = false, cmdItems = [], cmdCursor = 0, cmdQuery = '';
@@ -192,10 +166,14 @@
     closeCmd();
     if (c.run) { c.run(); return; }
     if (c.act === 'focus') { toggleFocus(); return; }
-    if (c.act === 'glass') {
-      var off = document.body.dataset.glass !== 'off';
-      setGlassPref(off);
-      if (window.__reader && window.__reader.toast) window.__reader.toast(off ? '已切换为实色外观' : '已切换为磨砂外观');
+    if (c.act === 'newbooklist') {
+      var r1 = reader();
+      if (r1 && r1.openCollectionDialog) { r1.switchView && r1.switchView('shelf'); r1.openCollectionDialog('books', null); }
+      return;
+    }
+    if (c.act === 'newrsscat') {
+      var r2 = reader();
+      if (r2 && r2.openCollectionDialog) r2.openCollectionDialog('rss', null);
       return;
     }
     if (c.view) {
@@ -234,25 +212,18 @@
 
   /* ---------------------------------------------------------------- 初始化 */
   function init() {
-    applyGlass();
     initSettingsTabs();
     var cmd = $('#btnCommand');
     if (cmd) cmd.onclick = function () { cmdOpen ? closeCmd() : openCmd(); };
     var inp = $('#cmdInput');
     if (inp) inp.oninput = function () { cmdQuery = inp.value || ''; renderCmd(); };
     document.addEventListener('keydown', onKeyCapture, true);
-    try {
-      if (window.matchMedia) {
-        var mq = window.matchMedia('(prefers-reduced-transparency: reduce)');
-        if (mq.addEventListener) mq.addEventListener('change', applyGlass);
-      }
-    } catch (e) { /* ignore */ }
     // 供冒烟测试与验收脚本调用
     window.YueShuShell = {
       commands: COMMANDS,
       open: openCmd, close: closeCmd, isOpen: function () { return cmdOpen; },
       setCursor: setCursor, exec: execCmd, items: function () { return cmdItems; },
-      toggleFocus: toggleFocus, applyGlass: applyGlass, showPane: showPane
+      toggleFocus: toggleFocus, showPane: showPane
     };
   }
 

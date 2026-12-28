@@ -2,9 +2,9 @@ package com.latiao.reader
 
 import android.app.Application
 import android.net.Uri
+import com.latiao.reader.data.collections.CollectionsStore
 import com.latiao.reader.data.opds.OpdsRepository
 import com.latiao.reader.data.repo.BookRepository
-import com.latiao.reader.data.rss.RssCategoryStore
 import com.latiao.reader.data.rss.RssDatabase
 import com.latiao.reader.data.rss.RssImageStore
 import com.latiao.reader.data.rss.RssRepository
@@ -39,8 +39,8 @@ class ReaderApplication : Application() {
     lateinit var rss: RssRepository
         private set
 
-    /** RSS 分类（独立轻量存储，不进 Room，避免升级删库） */
-    lateinit var rssCatalog: RssCategoryStore
+    /** 合集（RSS 分类 + 书单，独立轻量存储，不进 Room，避免升级删库） */
+    lateinit var collections: CollectionsStore
         private set
 
     /** RSS 头图 URL（同样是独立轻量存储，RssArticleEntity 一列都不加） */
@@ -86,10 +86,10 @@ class ReaderApplication : Application() {
         repository = BookRepository(this)
         settings = ReaderSettings(this)
         opds = OpdsRepository(this, repository)
-        rssCatalog = RssCategoryStore(this)
+        collections = CollectionsStore(this)
         rssImages = RssImageStore(this)
         val rssDb = RssDatabase.get(this)
-        rss = RssRepository(rssDb, rssCatalog, rssImages)
+        rss = RssRepository(rssDb, collections, rssImages)
         translator = TranslationRepository(rssDb)
         tts = TtsPlayer(this)
         MotivationManager.init(this)

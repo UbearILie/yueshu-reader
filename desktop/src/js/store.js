@@ -42,8 +42,13 @@
     rssRefreshHours: 6,             // onopen：距上次刷新多少小时才补刷（1..72）
     rssRefreshTimes: ['08:00', '20:00'], // scheduled：时间点（HH:mm，最多 8 个）
     rssAutoLastAt: 0,               // 上次成功自动刷新时间戳（毫秒）
-    rssRemovedCategories: [],       // 用户删过的内置分类（防默认分类重新出现）
-    motivationEnabled: true         // 劝学提醒（距上次读书12h后白天推送一句诗）
+    rssRemovedCategories: [],       // 旧版：已删 RSS 分类（仅用于 v2→v3 迁移）
+    motivationEnabled: true,        // 劝学提醒（距上次读书12h后白天推送一句诗）
+    // ---- v3 合集模型：RSS 分类与书单共用（仅存在 settings 内部，library.json 顶层不变）----
+    accent: '#0050EF',              // WP8 强调色
+    collections: [],                // [{id, kind:'rss'|'books', name, note, cover, color, order, builtin}]
+    collectionLinks: { rss: {}, books: {} }, // { rss: {feedId:[cid]}, books: {bookId:[cid]} }
+    collectionSeedVersion: 0        // 0/缺省 = 尚未从旧数据迁移
   };
 
   const DEFAULT_SOURCES = [{
@@ -63,8 +68,28 @@
   // seed 只「按 URL 补缺失」，绝不删除或覆盖用户已有的源与归类。
   // ------------------------------------------------------------------------
   const RSS_UNCATEGORIZED = '未分类';
+  const UNCAT = '__uncat__'; // 虚拟分类：未归入任何 RSS 分类的源
   const DEFAULT_RSS_CATEGORIES = ['时尚', '科技', '文艺', '体育', '经济', '政治', '军事'];
   const RSS_DEFAULTS_VERSION = 1;
+
+  // Windows Phone 8 / Windows 8 标准 20 色强调色板
+  const WP8_COLORS = [
+    { name: '青柠', hex: '#A4C400' }, { name: '草绿', hex: '#60A917' },
+    { name: '翡翠', hex: '#008A00' }, { name: '青', hex: '#1BA1E2' },
+    { name: '钴蓝', hex: '#0050EF' }, { name: '靛', hex: '#6A00FF' },
+    { name: '紫罗兰', hex: '#AA00FF' }, { name: '粉', hex: '#F472D0' },
+    { name: '洋红', hex: '#D80073' }, { name: '深红', hex: '#A20025' },
+    { name: '红', hex: '#E51400' }, { name: '橙', hex: '#FA6800' },
+    { name: '琥珀', hex: '#F0A30A' }, { name: '黄', hex: '#E3C800' },
+    { name: '棕', hex: '#825A2C' }, { name: '橄榄', hex: '#6D8764' },
+    { name: '钢蓝灰', hex: '#647687' }, { name: '藕紫', hex: '#76608A' },
+    { name: '赭', hex: '#A0522D' }, { name: '灰褐', hex: '#87794E' }
+  ];
+  const KIND_RSS = 'rss';
+  const KIND_BOOKS = 'books';
+  function newCollectionId() {
+    return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
 
   // 实测可访问（2026-11）的优质订阅源；中文源优先，境外源为辅。与安卓端清单一致。
   const DEFAULT_RSS_FEEDS = [
@@ -117,7 +142,7 @@
       bookmarks: [],
       notes: [],
       sources: JSON.parse(JSON.stringify(DEFAULT_SOURCES)),
-      settings: Object.assign({}, DEFAULT_SETTINGS),
+      settings: Object.assign({}, DEFAULT_SETTINGS, { collections: [], collectionLinks: { rss: {}, books: {} } }),
       lastBookId: null,
       rssFeeds: [],       // RSS 订阅源（每条含 category）
       rssArticles: [],    // RSS 文章（含译文）
@@ -142,10 +167,18 @@
       if (loaded && typeof loaded === 'object') {
         const d = blank();
         this.data = Object.assign(d, loaded);
-        this.data.settings = Object.assign({}, DEFAULT_SETTINGS, loaded.settings || {});
+        this.data.settings = Object.assign({}, DEFAULT_SETTINGS, { collections: [], collectionLinks: { rss: {}, books: {} } }, loaded.settings || {});
         if (!Array.isArray(this.data.settings.rssRemovedCategories)) {
           this.data.settings.rssRemovedCategories = [];
         }
+        if (!Array.isArray(this.data.settings.collections)) {
+          this.data.settings.collections = [];
+        }
+        if (!this.data.settings.collectionLinks || typeof this.data.settings.collectionLinks !== 'object') {
+          this.data.settings.collectionLinks = { rss: {}, books: {} };
+        }
+        if (!this.data.settings.collectionLinks.rss) this.data.settings.collectionLinks.rss = {};
+        if (!this.data.settings.collectionLinks.books) this.data.settings.collectionLinks.books = {};
         if (!Array.isArray(this.data.sources) || !this.data.sources.length) {
           this.data.sources = JSON.parse(JSON.stringify(DEFAULT_SOURCES));
         } else {
@@ -159,12 +192,64 @@
           if (!Array.isArray(this.data[k])) this.data[k] = [];
         }
       }
-      // 幂等补齐默认源与分类；只增不删，不覆盖用户手动改过的归类
-      const dirty = this.seedRssDefaults();
+      // 幂等：先把 v2 分类迁入合集模型，再补齐默认源；只增不删，不覆盖用户手改的归类
+      const migrated = this.ensureCollections();
+      const seeded = this.seedRssDefaults();
+      const dirty = migrated || seeded;
       this.ready = true;
       if (dirty) this.save();
       this.emit();
       return this.data;
+    }
+
+    /** v2 → v3：把旧 rssCustomCategories / rssRemovedCategories / feed.category 迁成合集与多对多链接 */
+    ensureCollections() {
+      const d = this.data, s = d.settings;
+      if (Number(s.collectionSeedVersion) >= 1) {
+        // 老字段类型兜底
+        if (!Array.isArray(s.collections)) s.collections = [];
+        if (!s.collectionLinks || typeof s.collectionLinks !== 'object') s.collectionLinks = { rss: {}, books: {} };
+        if (!s.collectionLinks.rss) s.collectionLinks.rss = {};
+        if (!s.collectionLinks.books) s.collectionLinks.books = {};
+        return false;
+      }
+      const removed = new Set((s.rssRemovedCategories || []).map(x => String(x || '').trim()));
+      const cols = [];
+      const pushCol = (name, builtin) => {
+        const order = cols.length;
+        cols.push({
+          id: newCollectionId(), kind: KIND_RSS, name, note: '', cover: '',
+          color: WP8_COLORS[order % WP8_COLORS.length].hex, order, builtin: !!builtin
+        });
+      };
+      DEFAULT_RSS_CATEGORIES.forEach(n => { if (!removed.has(n)) pushCol(n, true); });
+      (d.rssCustomCategories || []).forEach(n => {
+        const name = String(n || '').trim();
+        if (!name || removed.has(name) || cols.some(c => c.name === name)) return;
+        pushCol(name, false);
+      });
+      // 源上残存的分类名（含改名后的自定义名）若不在合集里则补建
+      (d.rssFeeds || []).forEach(f => {
+        const cat = String(f.category || '').trim();
+        if (!cat || cat === RSS_UNCATEGORIZED || removed.has(cat) || cols.some(c => c.name === cat)) return;
+        pushCol(cat, false);
+      });
+      const byName = new Map(cols.map(c => [c.name, c]));
+      const rssLinks = {};
+      (d.rssFeeds || []).forEach(f => {
+        const cat = String(f.category || '').trim();
+        const col = byName.get(cat);
+        if (col) rssLinks[f.id] = [col.id];
+      });
+      s.collections = cols;
+      s.collectionLinks = { rss: rssLinks, books: {} };
+      s.collectionSeedVersion = 1;
+      // 同步 feed.category 为第一个分类名，便于降级时旧版仍能识别
+      (d.rssFeeds || []).forEach(f => {
+        const col = (rssLinks[f.id] || []).map(id => cols.find(c => c.id === id)).filter(Boolean)[0];
+        f.category = col ? col.name : RSS_UNCATEGORIZED;
+      });
+      return true;
     }
 
     /** 返回是否发生了数据变更（供调用方决定是否写盘） */
@@ -176,32 +261,30 @@
 
       if (!Array.isArray(d.rssRemovedUrls)) { d.rssRemovedUrls = []; dirty = true; }
       if (!Array.isArray(d.settings.rssRemovedCategories)) { d.settings.rssRemovedCategories = []; dirty = true; }
-      const byUrl = new Map(DEFAULT_RSS_FEEDS.map(f => [f.url, f]));
       const existing = new Set(d.rssFeeds.map(f => (f.url || '').trim()));
       const removed = new Set(d.rssRemovedUrls.map(u => String(u || '').trim()));
-      const goneCats = new Set(d.settings.rssRemovedCategories);
 
-      // 已有源：只补缺失的 category，绝不覆盖用户改过的分类，也不补回已删分类
+      // 已有源：仅补缺失的 category 字符串（真正归类以 collectionLinks 为准）
       d.rssFeeds.forEach(f => {
-        if (!f.category) {
-          const def = byUrl.get((f.url || '').trim());
-          f.category = (def && !goneCats.has(def.category)) ? def.category : RSS_UNCATEGORIZED;
-          dirty = true;
-        }
+        if (!f.category) { f.category = RSS_UNCATEGORIZED; dirty = true; }
       });
 
-      // 首次（或新增版本）按 URL 补齐默认源，已删掉的源不会被加回来
+      // 首次（或新增版本）按 URL 补齐默认源，已删掉的源不会被加回来；
+      // 默认分类若已被用户删除，则不自动归入该分类（留在未分类）
       const seeded = Number(d.rssDefaultsVersion) || 0;
       if (seeded < RSS_DEFAULTS_VERSION) {
         DEFAULT_RSS_FEEDS.forEach(f => {
           if (existing.has(f.url) || removed.has(f.url)) return;
-          d.rssFeeds.push({
+          const col = this.collections(KIND_RSS).find(c => c.name === f.category);
+          const item = {
             id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
             title: f.title, url: f.url, siteUrl: f.siteUrl, description: '',
-            category: goneCats.has(f.category) ? RSS_UNCATEGORIZED : f.category,
+            category: col ? f.category : RSS_UNCATEGORIZED,
             recommended: false, enabled: true, addedAt: Date.now(),
             lastFetchedAt: 0, lastError: ''
-          });
+          };
+          d.rssFeeds.push(item);
+          if (col) this._setObjectCollections(KIND_RSS, item.id, [col.id]);
           existing.add(f.url);
           dirty = true;
         });
@@ -248,6 +331,7 @@
       this.data.bookmarks = this.data.bookmarks.filter(x => x.bookId !== id);
       this.data.notes = this.data.notes.filter(x => x.bookId !== id);
       if (this.data.lastBookId === id) this.data.lastBookId = null;
+      delete this._links()[KIND_BOOKS][id];
       this.save(); this.emit();
     }
 
@@ -305,83 +389,234 @@
       this.save(); this.emit();
     }
 
-    // ---- RSS 分类（内置与自定义一律可改名、可删除）
-    removedCategories() { return (this.data.settings.rssRemovedCategories || []).slice(); }
-    categories() {
-      const gone = new Set(this.data.settings.rssRemovedCategories || []);
-      return DEFAULT_RSS_CATEGORIES.concat(
-        (this.data.rssCustomCategories || []).filter(c => !DEFAULT_RSS_CATEGORIES.includes(c))
-      ).filter(c => !gone.has(c));
+    // ---- 合集模型：RSS 分类与书单共用（封面 / 简介 / 手动排序 / 多归属）
+    collections(kind) {
+      const all = Array.isArray(this.data.settings.collections) ? this.data.settings.collections : [];
+      return all.filter(c => !kind || c.kind === kind)
+        .slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
     }
-    customCategories() { return (this.data.rssCustomCategories || []).slice(); }
-    isBuiltinCategory(name) { return DEFAULT_RSS_CATEGORIES.includes(name); }
-    categoryOf(f) { return (f && f.category) || RSS_UNCATEGORIZED; }
+    collection(id) {
+      const all = Array.isArray(this.data.settings.collections) ? this.data.settings.collections : [];
+      return all.find(c => c.id === id) || null;
+    }
+    collectionByName(kind, name) {
+      const n = String(name || '').trim();
+      if (!n) return null;
+      return this.collections(kind).find(c => c.name === n) || null;
+    }
+    _links() {
+      const s = this.data.settings;
+      if (!s.collectionLinks || typeof s.collectionLinks !== 'object') s.collectionLinks = { rss: {}, books: {} };
+      if (!s.collectionLinks.rss) s.collectionLinks.rss = {};
+      if (!s.collectionLinks.books) s.collectionLinks.books = {};
+      return s.collectionLinks;
+    }
+    addCollection(kind, data) {
+      if (kind !== KIND_RSS && kind !== KIND_BOOKS) return null;
+      const d = (typeof data === 'string') ? { name: data } : (data || {});
+      const name = String(d.name || '').trim();
+      if (!name || name === RSS_UNCATEGORIZED) return null;
+      if (this.collectionByName(kind, name)) return null;
+      const list = this.collections(kind);
+      const order = list.length ? Math.max.apply(null, list.map(c => Number(c.order) || 0)) + 1 : 0;
+      const item = {
+        id: newCollectionId(), kind, name,
+        note: String(d.note || '').trim(),
+        cover: String(d.cover || ''),
+        color: /^#[0-9a-fA-F]{6}$/.test(d.color || '') ? d.color : WP8_COLORS[order % WP8_COLORS.length].hex,
+        order, builtin: !!d.builtin
+      };
+      this.data.settings.collections.push(item);
+      this.save(); this.emit();
+      return item;
+    }
+    updateCollection(id, patch) {
+      const c = this.collection(id);
+      if (!c || !patch) return null;
+      if (Object.prototype.hasOwnProperty.call(patch, 'name')) {
+        const n = String(patch.name || '').trim();
+        if (!n || n === RSS_UNCATEGORIZED) return null;
+        if (this.collections(c.kind).some(x => x.id !== id && x.name === n)) return null;
+        c.name = n;
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, 'note')) c.note = String(patch.note || '').trim();
+      if (Object.prototype.hasOwnProperty.call(patch, 'cover')) c.cover = String(patch.cover || '');
+      if (Object.prototype.hasOwnProperty.call(patch, 'color') && /^#[0-9a-fA-F]{6}$/.test(patch.color || '')) {
+        c.color = patch.color;
+      }
+      if (c.kind === KIND_RSS) this._syncFeedCategoryNames();
+      this.save(); this.emit();
+      return c;
+    }
+    renameCollection(id, name) { return !!this.updateCollection(id, { name }); }
+    removeCollection(id) {
+      const c = this.collection(id);
+      if (!c) return false;
+      this.data.settings.collections = this.data.settings.collections.filter(x => x.id !== id);
+      const links = this._links()[c.kind];
+      Object.keys(links).forEach(k => {
+        const next = (links[k] || []).filter(x => x !== id);
+        if (next.length) links[k] = next; else delete links[k];
+      });
+      if (c.kind === KIND_RSS) this._syncFeedCategoryNames();
+      this.save(); this.emit();
+      return true;
+    }
+    reorderCollections(kind, ids) {
+      const list = this.collections(kind);
+      const pos = new Map((ids || []).map((id, i) => [id, i]));
+      list.sort((a, b) => {
+        const pa = pos.has(a.id) ? pos.get(a.id) : 1e6 + (Number(a.order) || 0);
+        const pb = pos.has(b.id) ? pos.get(b.id) : 1e6 + (Number(b.order) || 0);
+        return pa - pb;
+      });
+      list.forEach((c, i) => { c.order = i; });
+      this.save(); this.emit();
+      return true;
+    }
+    moveCollection(id, dir) {
+      const c = this.collection(id);
+      if (!c) return false;
+      const list = this.collections(c.kind);
+      const i = list.findIndex(x => x.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= list.length) return false;
+      const moved = list.splice(i, 1)[0];
+      list.splice(j, 0, moved);
+      list.forEach((x, k) => { x.order = k; });
+      this.save(); this.emit();
+      return true;
+    }
+    _objectKindValid(kind, objId) {
+      if (!objId) return false;
+      if (kind === KIND_RSS) return !!this.feed(objId);
+      if (kind === KIND_BOOKS) return !!this.book(objId);
+      return false;
+    }
+    objectCollectionIds(kind, objId) {
+      const arr = (this._links()[kind] || {})[objId];
+      if (!Array.isArray(arr)) return [];
+      const valid = new Set(this.collections(kind).map(c => c.id));
+      return arr.filter(id => valid.has(id));
+    }
+    objectCollections(kind, objId) {
+      const map = new Map(this.collections(kind).map(c => [c.id, c]));
+      return this.objectCollectionIds(kind, objId).map(id => map.get(id)).filter(Boolean);
+    }
+    _setObjectCollections(kind, objId, ids) {
+      const valid = new Set(this.collections(kind).map(c => c.id));
+      const clean = [];
+      (ids || []).forEach(id => { if (valid.has(id) && clean.indexOf(id) < 0) clean.push(id); });
+      const links = this._links()[kind];
+      if (clean.length) links[objId] = clean; else delete links[objId];
+      if (kind === KIND_RSS) {
+        const f = this.feed(objId);
+        if (f) {
+          const c = clean.length ? this.collection(clean[0]) : null;
+          f.category = c ? c.name : RSS_UNCATEGORIZED;
+        }
+      }
+    }
+    setObjectCollections(kind, objId, ids) {
+      if (!this._objectKindValid(kind, objId)) return false;
+      this._setObjectCollections(kind, objId, ids);
+      this.save(); this.emit();
+      return true;
+    }
+    toggleObjectCollection(kind, objId, cid) {
+      const cur = this.objectCollectionIds(kind, objId);
+      const i = cur.indexOf(cid);
+      if (i >= 0) cur.splice(i, 1); else cur.push(cid);
+      return this.setObjectCollections(kind, objId, cur);
+    }
+    _syncFeedCategoryNames() {
+      (this.data.rssFeeds || []).forEach(f => {
+        const cols = this.objectCollections(KIND_RSS, f.id);
+        f.category = cols.length ? cols[0].name : RSS_UNCATEGORIZED;
+      });
+    }
+
+    // ---- 旧分类 API（兼容包装，全部走合集模型）
+    removedCategories() { return (this.data.settings.rssRemovedCategories || []).slice(); }
+    categories() { return this.collections(KIND_RSS).map(c => c.name); }
+    customCategories() { return this.collections(KIND_RSS).filter(c => !c.builtin).map(c => c.name); }
+    isBuiltinCategory(name) { const c = this.collectionByName(KIND_RSS, name); return !!(c && c.builtin); }
+    categoryOf(f) {
+      const cols = this.objectCollections(KIND_RSS, f && f.id);
+      return cols.length ? cols[0].name : RSS_UNCATEGORIZED;
+    }
+    feedCollections(feedId) { return this.objectCollections(KIND_RSS, feedId); }
+    feedCollectionIds(feedId) { return this.objectCollectionIds(KIND_RSS, feedId); }
+    setFeedCollections(feedId, ids) { return this.setObjectCollections(KIND_RSS, feedId, ids); }
     feedIdsInCategory(cat) {
       if (!cat) return null;
-      return new Set(this.data.rssFeeds.filter(f => this.categoryOf(f) === cat).map(f => f.id));
+      if (cat === UNCAT || cat === RSS_UNCATEGORIZED) {
+        const out = new Set();
+        this.data.rssFeeds.forEach(f => { if (!this.objectCollectionIds(KIND_RSS, f.id).length) out.add(f.id); });
+        return out;
+      }
+      let col = this.collection(cat);
+      if (!col || col.kind !== KIND_RSS) col = this.collectionByName(KIND_RSS, cat);
+      if (!col) return new Set();
+      const out = new Set();
+      this.data.rssFeeds.forEach(f => { if (this.objectCollectionIds(KIND_RSS, f.id).includes(col.id)) out.add(f.id); });
+      return out;
     }
     addCategory(name) {
-      const n = String(name || '').trim();
-      if (!n || n === RSS_UNCATEGORIZED || this.categories().includes(n)) return false;
-      if (!Array.isArray(this.data.rssCustomCategories)) this.data.rssCustomCategories = [];
-      this.data.rssCustomCategories.push(n);
-      // 重新启用曾被删掉的内置名时，解除墓碑，避免刚建好又被过滤
+      const col = this.addCollection(KIND_RSS, { name });
+      if (!col) return false;
       this.data.settings.rssRemovedCategories =
-        (this.data.settings.rssRemovedCategories || []).filter(c => c !== n);
+        (this.data.settings.rssRemovedCategories || []).filter(c => c !== col.name);
       this.save(); this.emit();
       return true;
     }
-    renameCategory(old, next) {
-      const o = String(old || '').trim(); const n = String(next || '').trim();
-      const all = DEFAULT_RSS_CATEGORIES.concat(this.data.rssCustomCategories || []);
-      if (!o || !n || o === n || n === RSS_UNCATEGORIZED || !all.includes(o)) return false;
-      if (this.categories().includes(n)) return false;
-      const custom = this.data.rssCustomCategories || [];
-      const gone = (this.data.settings.rssRemovedCategories || []).slice();
-      // 内置分类改名：原名入墓碑防止重启复活，新名落自定义列表
-      if (DEFAULT_RSS_CATEGORIES.includes(o) && !gone.includes(o)) gone.push(o);
-      if (!DEFAULT_RSS_CATEGORIES.includes(n) && !custom.includes(n)) {
-        this.data.rssCustomCategories = custom.concat([n]);
-      }
-      this.data.settings.rssRemovedCategories = gone.filter(c => c !== n);
-      this.data.rssFeeds.forEach(f => { if (f.category === o) f.category = n; });
-      this.save(); this.emit();
-      return true;
+    renameCategory(oldName, next) {
+      const c = this.collectionByName(KIND_RSS, oldName);
+      if (!c) return false;
+      return !!this.updateCollection(c.id, { name: next });
     }
     removeCategory(name) {
-      const n = String(name || '').trim();
-      const all = DEFAULT_RSS_CATEGORIES.concat(this.data.rssCustomCategories || []);
-      if (!all.includes(n)) return false;
-      const gone = this.data.settings.rssRemovedCategories || [];
-      if (!gone.includes(n)) gone.push(n);
-      this.data.settings.rssRemovedCategories = gone;
-      this.data.rssCustomCategories = (this.data.rssCustomCategories || []).filter(c => c !== n);
-      this.data.rssFeeds.forEach(f => { if (f.category === n) f.category = RSS_UNCATEGORIZED; });
-      this.save(); this.emit();
-      return true;
+      const c = this.collectionByName(KIND_RSS, name);
+      if (!c) return false;
+      return this.removeCollection(c.id);
     }
     setFeedCategory(id, cat) {
       const f = this.feed(id);
       if (!f) return false;
-      const c = (cat === RSS_UNCATEGORIZED ? '' : String(cat || '').trim()) || RSS_UNCATEGORIZED;
-      if (c !== RSS_UNCATEGORIZED &&
-          (this.data.settings.rssRemovedCategories || []).includes(c)) return false;
-      f.category = c;
-      this.save(); this.emit();
-      return true;
+      if (!cat || cat === RSS_UNCATEGORIZED) return this.setFeedCollections(id, []);
+      const c = this.collection(cat) || this.collectionByName(KIND_RSS, cat);
+      return this.setFeedCollections(id, c ? [c.id] : []);
+    }
+
+    // ---- 书单（books 合集）便捷方法
+    bookCollections(bookId) { return this.objectCollections(KIND_BOOKS, bookId); }
+    bookCollectionIds(bookId) { return this.objectCollectionIds(KIND_BOOKS, bookId); }
+    setBookCollections(bookId, ids) { return this.setObjectCollections(KIND_BOOKS, bookId, ids); }
+    booksInCollection(cid) {
+      const c = this.collection(cid);
+      if (!c || c.kind !== KIND_BOOKS) return [];
+      return this.books().filter(b => this.bookCollectionIds(b.id).includes(cid));
     }
 
     // ---- RSS 订阅源
     feeds() { return this.data.rssFeeds.slice().sort((a, b) => (a.title || '').localeCompare(b.title || '')); }
     feed(id) { return this.data.rssFeeds.find(f => f.id === id) || null; }
     addFeed(f) {
+      const src = Object.assign({}, f);
+      const cids = Array.isArray(src.collectionIds) ? src.collectionIds : null;
+      delete src.collectionIds;
       const item = Object.assign({
         id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
         title: '', url: '', siteUrl: '', description: '', category: RSS_UNCATEGORIZED,
         recommended: false, enabled: true, addedAt: Date.now(), lastFetchedAt: 0, lastError: ''
-      }, f);
+      }, src);
       if (!item.category) item.category = RSS_UNCATEGORIZED;
       this.data.rssFeeds.push(item);
+      if (cids && cids.length) this._setObjectCollections(KIND_RSS, item.id, cids);
+      else if (item.category && item.category !== RSS_UNCATEGORIZED) {
+        const c = this.collectionByName(KIND_RSS, item.category);
+        if (c) this._setObjectCollections(KIND_RSS, item.id, [c.id]);
+      }
       this.save(); this.emit();
       return item;
     }
@@ -391,6 +626,11 @@
       Object.assign(f, patch);
       this.save(); this.emit();
       return f;
+    }
+    renameFeed(id, title) {
+      const n = String(title || '').trim();
+      if (!n) return false;
+      return !!this.updateFeed(id, { title: n });
     }
     /** 标记 / 取消标记推荐源（推荐源在今日头条中获得优先加权） */
     setFeedRecommended(id, on) {
@@ -408,7 +648,9 @@
       }
       this.data.rssFeeds = this.data.rssFeeds.filter(f => f.id !== id);
       this.data.rssArticles = this.data.rssArticles.filter(a => a.feedId !== id);
+      delete this._links()[KIND_RSS][id];
       this.save(); this.emit();
+      return true;
     }
 
     // ---- RSS 文章（feedId 为 0/null 时全部；category 为空时不过滤）
@@ -482,4 +724,6 @@
 
   global.Store = new Store();
   global.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
+  global.WP8_COLORS = WP8_COLORS;
+  global.CollectionConst = { KIND_RSS, KIND_BOOKS, UNCAT, UNCATEGORIZED: RSS_UNCATEGORIZED };
 })(window);

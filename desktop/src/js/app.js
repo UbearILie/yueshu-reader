@@ -39,6 +39,17 @@
   let discoverBase = '';
   let currentSource = null;
   let downloading = null;
+  let shelfCollectionId = null;   // 当前选中的书单（null = 全部藏书 / 未选择）
+  let booklistPickBookId = null;  // 「加入书单」弹窗正在操作的书
+  let collectionEdit = null;      // {kind, id} 打开中的合集编辑弹窗；id=null 表示新建
+  let collectionDraftCover = '';
+  let collectionDraftColor = '';
+  let pendingLinkFeedId = null;   // 新建分类后顺手归入的订阅源
+
+  const KIND_RSS = 'rss';
+  const KIND_BOOKS = 'books';
+  const UNCAT = '__uncat__';
+  const WP8 = globalThis.WP8_COLORS || [];
 
   // ================================================================ 工具
   function toast(msg, ms) {
@@ -100,6 +111,10 @@
     $$('.dialog').forEach(d => d.hidden = true);
     $('#modalMask').hidden = true;
     if (confirmResolve) { confirmResolve(false); confirmResolve = null; }
+    // 合集编辑取消 / 关闭时清理草稿；保存路径已提前读取所需字段
+    if (collectionEdit && $('#dlgCollection').hidden) {
+      collectionEdit = null; collectionDraftCover = ''; collectionDraftColor = ''; pendingLinkFeedId = null;
+    }
   }
 
   // ================================================================ 设置
@@ -111,6 +126,9 @@
     const s = Store.settings();
     document.body.dataset.ui = isDark() ? 'dark' : 'light';
     document.body.dataset.bg = s.readerBg;
+    const accent = /^#[0-9a-fA-F]{6}$/.test(s.accent || '') ? s.accent : '#0050EF';
+    document.documentElement.style.setProperty('--accent', accent);
+    $$('#setAccent button').forEach(b => b.classList.toggle('on', (b.dataset.hex || '').toUpperCase() === accent.toUpperCase()));
     const fonts = {
       serif: 'Georgia, "Songti SC", "SimSun", "Source Han Serif SC", serif',
       sans: '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif',
@@ -195,6 +213,91 @@
     }
   }
 
+  /** WP8 标准 20 色强调色板：设置里选中的颜色即时生效并存进 settings.accent */
+  function buildAccentPalette() {
+    const box = $('#setAccent');
+    if (box && !box.childElementCount) {
+      WP8.forEach(c => {
+        const b = el('button', 'accent-swatch');
+        b.type = 'button';
+        b.dataset.hex = c.hex;
+        b.title = c.name + ' ' + c.hex;
+        b.style.background = c.hex;
+        b.onclick = () => { Store.setSetting('accent', c.hex); applySettings(); };
+        box.appendChild(b);
+      });
+    }
+  }
+
+  /** 通用右键 / ⋯ 菜单 */
+  function closeCtxMenu() {
+    const m = $('#ctxMenu');
+    if (m) { m.hidden = true; m.innerHTML = ''; }
+  }
+  function openCtxMenuAt(x, y, items) {
+    const m = $('#ctxMenu');
+    if (!m) return;
+    m.innerHTML = '';
+    items.forEach(it => {
+      if (!it) return;
+      if (it.sep) { m.appendChild(el('div', 'ctx-sep')); return; }
+      if (it.head) { m.appendChild(el('div', 'ctx-head', it.head)); return; }
+      const b = el('button', 'ctx-item' + (it.danger ? ' danger' : '') + (it.checked ? ' checked' : ''));
+      b.type = 'button';
+      b.dataset.act = it.act || '';
+      b.innerHTML = '<span class="ctx-check">' + (it.checked ? '✓' : '') + '</span><span class="ctx-label">' +
+        rssEsc(it.label) + '</span>' + (it.hint ? '<span class="ctx-hint">' + rssEsc(it.hint) + '</span>' : '');
+      if (it.disabled) { b.disabled = true; b.classList.add('disabled'); }
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        if (it.disabled) return;
+        if (it.keepOpen) { it.run && it.run(ev); return; }
+        closeCtxMenu();
+        if (it.run) it.run(ev);
+      };
+      m.appendChild(b);
+    });
+    m.hidden = false;
+    m.style.left = '0px'; m.style.top = '0px';
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+  }
+  function openCtxMenuOn(anchor, items) {
+    if (!anchor) return;
+    const r = anchor.getBoundingClientRect();
+    openCtxMenuAt(r.right - 8, r.bottom + 4, items);
+  }
+
+  /** 就地改名：把输入框塞进列表行里，Enter/失焦保存，Esc 取消（不再用系统原生弹窗） */
+  function startInlineRename(host, current, onCommit) {
+    if (!host || host.querySelector('.inline-rename')) return;
+    const inp = el('input', 'inline-rename');
+    inp.type = 'text';
+    inp.value = current || '';
+    inp.maxLength = 40;
+    host.classList.add('renaming');
+    host.appendChild(inp);
+    inp.focus(); inp.select();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      const next = (inp.value || '').trim();
+      inp.remove();
+      host.classList.remove('renaming');
+      if (ok && next && next !== current) onCommit(next);
+    };
+    inp.onclick = (e) => e.stopPropagation();
+    inp.onmousedown = (e) => e.stopPropagation();
+    inp.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    };
+    inp.onblur = () => finish(true);
+  }
+
   function buildBgChips() {
     const box = $('#setBg');
     box.innerHTML = '';
@@ -220,7 +323,9 @@
     view = v;
     document.body.dataset.view = v;
     $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
-    $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    // 书库是书架里的次级视图：顶栏高亮仍停在「书架」
+    const navKey = v === 'discover' ? 'shelf' : v;
+    $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === navKey));
     $('#readerActions').hidden = (v !== 'reader');
     if (v === 'shelf') renderShelf();
     if (v === 'discover') renderDiscoverSources();
@@ -229,16 +334,133 @@
   }
 
   // ================================================================ 书架
+  const SHELF_EMPTY_TITLE = '书架还是空的';
+  const SHELF_EMPTY_TEXT = '把 EPUB / PDF / TXT / MD 文件拖进窗口，或点书架上方的「导入书籍」。<br>也可以去「书库」搜索并下载公共领域书籍。';
+
+  /** 合集色块 / 封面缩略图 */
+  function colSwatch(c, cls) {
+    const sw = el('span', 'col-swatch' + (cls ? ' ' + cls : ''));
+    if (c && c.cover) {
+      const img = el('img'); img.src = c.cover; img.alt = ''; sw.appendChild(img);
+    } else {
+      sw.style.background = (c && c.color) || 'var(--accent)';
+    }
+    return sw;
+  }
+
+  function renderShelfCollections() {
+    const box = $('#shelfCollections');
+    if (!box) return;
+    const cols = Store.collections(KIND_BOOKS);
+    if (shelfCollectionId && !cols.some(c => c.id === shelfCollectionId)) shelfCollectionId = null;
+    box.innerHTML = '';
+    const mkTab = (id, name, count, col) => {
+      const wrap = el('div', 'shelf-col' + ((shelfCollectionId || null) === id ? ' active' : ''));
+      if (col) wrap.dataset.colId = col.id;
+      const main = el('button', 'shelf-col-main');
+      main.type = 'button';
+      if (col) wrap.appendChild(colSwatch(col, 'sm'));
+      main.appendChild(el('span', 'shelf-col-name', Parsers.escapeHtml(name)));
+      main.appendChild(el('span', 'shelf-col-count', String(count)));
+      main.onclick = () => { shelfCollectionId = id; renderShelf(); };
+      if (col) {
+        main.oncontextmenu = (e) => { e.preventDefault(); openBooklistMenu(col, main); };
+        wrap.appendChild(main);
+        const more = el('button', 'shelf-col-more', '⋯');
+        more.type = 'button';
+        more.title = '书单操作';
+        more.onclick = (ev) => { ev.stopPropagation(); openBooklistMenu(col, more); };
+        wrap.appendChild(more);
+      } else {
+        wrap.appendChild(main);
+      }
+      box.appendChild(wrap);
+    };
+    mkTab(null, '全部藏书', Store.data.books.length, null);
+    cols.forEach(c => mkTab(c.id, c.name, Store.booksInCollection(c.id).length, c));
+    const add = el('button', 'shelf-col-add');
+    add.type = 'button';
+    add.innerHTML = '<svg class="ico sm"><use href="#i-plus"/></svg><span class="lbl">新建书单</span>';
+    add.onclick = () => openCollectionDialog(KIND_BOOKS, null);
+    box.appendChild(add);
+  }
+
+  function openBooklistMenu(c, anchor) {
+    const list = Store.collections(KIND_BOOKS);
+    const idx = list.findIndex(x => x.id === c.id);
+    openCtxMenuOn(anchor, [
+      { label: '编辑资料（封面 / 简介）', act: 'col-edit', run: () => openCollectionDialog(KIND_BOOKS, c.id) },
+      { label: '重命名', act: 'col-rename', run: () => startCollectionRename(c.id, KIND_BOOKS) },
+      { sep: true },
+      { label: '上移', act: 'col-up', disabled: idx <= 0, run: () => { Store.moveCollection(c.id, -1); renderShelf(); } },
+      { label: '下移', act: 'col-down', disabled: idx < 0 || idx >= list.length - 1, run: () => { Store.moveCollection(c.id, 1); renderShelf(); } },
+      { sep: true },
+      {
+        label: '删除书单', act: 'col-del', danger: true, run: () => confirmDo('删除书单',
+          '删除「' + c.name + '」？书单里的书不会被删除，只是不再属于这个书单。', () => {
+            Store.removeCollection(c.id);
+            if (shelfCollectionId === c.id) shelfCollectionId = null;
+            renderShelf(); toast('已删除书单');
+          })
+      }
+    ]);
+  }
+
+  /** 就地重命名合集：找到侧栏/书单栏里对应的行，把输入框叠上去 */
+  function startCollectionRename(cid, kind) {
+    const c = Store.collection(cid);
+    if (!c) return;
+    const sel = kind === KIND_BOOKS
+      ? '.shelf-col[data-col-id="' + cid + '"]'
+      : '.rss-cat-row[data-col-id="' + cid + '"]';
+    const host = document.querySelector(sel);
+    if (!host) { openCollectionDialog(kind, cid); return; }
+    startInlineRename(host, c.name, (next) => {
+      if (!Store.renameCollection(cid, next)) toast('改名失败：名称为空或与已有' + (kind === KIND_BOOKS ? '书单' : '分类') + '重复');
+      refreshAll();
+    });
+  }
+
   function renderShelf() {
     const q = ($('#shelfSearch').value || '').trim().toLowerCase();
-    const books = Store.books().filter(b =>
+    const cols = Store.collections(KIND_BOOKS);
+    if (shelfCollectionId && !cols.some(c => c.id === shelfCollectionId)) shelfCollectionId = null;
+    const activeCol = shelfCollectionId ? Store.collection(shelfCollectionId) : null;
+    const pool = activeCol ? Store.booksInCollection(activeCol.id) : Store.books();
+    const books = pool.filter(b =>
       !q || (b.title || '').toLowerCase().includes(q) || (b.author || '').toLowerCase().includes(q));
     const grid = $('#shelfGrid');
     grid.innerHTML = '';
+    renderShelfCollections();
     renderContinueCard();
-    $('#shelfEmpty').hidden = books.length > 0 || Store.data.books.length > 0;
-    $('#shelfStats').textContent = '共 ' + Store.data.books.length + ' 本' +
-      (q ? ' · 匹配 ' + books.length + ' 本' : '') + ' · 最近阅读优先';
+    const info = $('#shelfCollectionInfo');
+    if (info) {
+      if (activeCol) {
+        info.hidden = false;
+        info.innerHTML = '';
+        info.appendChild(colSwatch(activeCol, 'lg'));
+        const txt = el('div', 'shelf-col-info-text');
+        txt.appendChild(el('div', 'shelf-col-info-name', Parsers.escapeHtml(activeCol.name)));
+        txt.appendChild(el('div', 'shelf-col-info-note', activeCol.note ? Parsers.escapeHtml(activeCol.note) : '这个书单还没有简介'));
+        info.appendChild(txt);
+        const edit = el('button', 'btn ghost', '编辑资料');
+        edit.onclick = () => openCollectionDialog(KIND_BOOKS, activeCol.id);
+        info.appendChild(edit);
+      } else info.hidden = true;
+    }
+    const empty = $('#shelfEmpty');
+    const emptyH2 = empty.querySelector('h2'), emptyP = empty.querySelector('p');
+    if (activeCol) {
+      emptyH2.textContent = '「' + activeCol.name + '」里还没有书';
+      emptyP.innerHTML = '在书架里右键任意一本书，选择「加入书单」，就能把书放进这个书单。<br>一本书可以同时出现在多个书单里。';
+    } else {
+      emptyH2.textContent = SHELF_EMPTY_TITLE;
+      emptyP.innerHTML = SHELF_EMPTY_TEXT;
+    }
+    empty.hidden = books.length > 0 || (activeCol ? pool.length > 0 : Store.data.books.length > 0);
+    $('#shelfStats').textContent = activeCol
+      ? '书单「' + activeCol.name + '」· ' + pool.length + ' 本' + (q ? ' · 匹配 ' + books.length + ' 本' : '')
+      : '共 ' + Store.data.books.length + ' 本' + (q ? ' · 匹配 ' + books.length + ' 本' : '') + ' · 最近阅读优先';
     books.forEach(b => {
       const card = el('div', 'book-card');
       const ratio = Math.max(0, Math.min(1, (b.progress && b.progress.ratio) || 0));
@@ -267,9 +489,10 @@
   function renderContinueCard() {
     const card = $('#continueCard');
     if (!card) return;
+    const label = $('#shelfSectionLabel');
+    if (shelfCollectionId) { card.hidden = true; if (label) label.textContent = '书单里的书'; return; }
     const id = Store.data.lastBookId;
     const b = id ? Store.book(id) : null;
-    const label = $('#shelfSectionLabel');
     if (label) label.textContent = b ? '全部藏书' : '书架';
     if (!b) { card.hidden = true; return; }
     card.hidden = false;
@@ -326,32 +549,177 @@
   }
 
   function showCardMenu(e, b) {
-    const menu = el('div', 'selection-bar');
-    const mk = (label, fn) => {
-      const btn = el('button', '', label);
-      btn.onclick = () => { menu.remove(); fn(); };
-      return btn;
-    };
-    menu.appendChild(mk('打开', () => openBook(b.id)));
-    menu.appendChild(mk('重命名…', () => renameBook(b)));
-    menu.appendChild(mk('从书架移除', async () => {
-      const ok = await askConfirm('移除书籍', '确定从书架移除《' + b.title + '》？文件与书签、笔记会一并删除。');
-      if (!ok) return;
-      await ReaderAPI.deleteBookFile(b.id, b.ext);
-      await ReaderAPI.deleteCover(b.id);
-      Store.removeBook(b.id);
-      renderShelf(); toast('已移除');
-    }));
-    menu.style.left = Math.min(e.clientX, innerWidth - 240) + 'px';
-    menu.style.top = Math.min(e.clientY, innerHeight - 60) + 'px';
-    document.body.appendChild(menu);
-    const off = (ev) => { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('mousedown', off); } };
-    setTimeout(() => document.addEventListener('mousedown', off), 0);
+    openCtxMenuAt(e.clientX, e.clientY, [
+      { label: '打开', act: 'book-open', run: () => openBook(b.id) },
+      { label: '加入书单…', act: 'book-add-col', run: () => openBooklistPick(b.id) },
+      { label: '重命名…', act: 'book-rename', run: () => renameBook(b) },
+      { sep: true },
+      {
+        label: '从书架移除', act: 'book-remove', danger: true, run: async () => {
+          const ok = await askConfirm('移除书籍', '确定从书架移除《' + b.title + '》？文件与书签、笔记会一并删除。');
+          if (!ok) return;
+          await ReaderAPI.deleteBookFile(b.id, b.ext);
+          await ReaderAPI.deleteCover(b.id);
+          Store.removeBook(b.id);
+          renderShelf(); toast('已移除');
+        }
+      }
+    ]);
   }
 
-  async function renameBook(b) {
-    const name = window.prompt('输入新书名', b.title);
-    if (name && name.trim()) { Store.updateBook(b.id, { title: name.trim() }); renderShelf(); }
+  function renameBook(b) {
+    const inp = $('#renameBookInput');
+    inp.value = b.title || '';
+    $('#dlgRenameBook').dataset.bookId = b.id;
+    openDlg('dlgRenameBook');
+  }
+
+  // ---------------------------------------------------------------- 书单（books 合集）
+  function openBooklistPick(bookId) {
+    const b = Store.book(bookId);
+    if (!b) return;
+    booklistPickBookId = bookId;
+    $('#booklistPickTitle').textContent = '加入书单 · 《' + (b.title || '') + '》';
+    $('#booklistPickNew').value = '';
+    renderBooklistPick();
+    openDlg('dlgBooklistPick');
+  }
+  function renderBooklistPick() {
+    const box = $('#booklistPickList');
+    if (!box) return;
+    box.innerHTML = '';
+    const cols = Store.collections(KIND_BOOKS);
+    const linked = new Set(Store.bookCollectionIds(booklistPickBookId));
+    if (!cols.length) box.appendChild(el('div', 'hint-text', '还没有书单，在下面新建一个。'));
+    cols.forEach(c => {
+      const row = el('label', 'check-row' + (linked.has(c.id) ? ' on' : ''));
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = linked.has(c.id);
+      cb.onchange = () => {
+        const cur = Store.bookCollectionIds(booklistPickBookId);
+        if (cb.checked) { if (cur.indexOf(c.id) < 0) cur.push(c.id); }
+        else { const i = cur.indexOf(c.id); if (i >= 0) cur.splice(i, 1); }
+        Store.setBookCollections(booklistPickBookId, cur);
+        renderBooklistPick(); renderShelf();
+        toast(cb.checked ? '已加入「' + c.name + '」' : '已移出「' + c.name + '」');
+      };
+      row.appendChild(cb);
+      row.appendChild(colSwatch(c, 'sm'));
+      row.appendChild(el('span', 'check-row-name', Parsers.escapeHtml(c.name)));
+      box.appendChild(row);
+    });
+    renderShelf();
+  }
+  function addBooklistFromPick() {
+    if (!booklistPickBookId) return;
+    const name = ($('#booklistPickNew').value || '').trim();
+    if (!name) { toast('请输入书单名称'); return; }
+    const c = Store.addCollection(KIND_BOOKS, { name });
+    if (!c) { toast('新建失败：名称为空或与已有书单重复'); return; }
+    const cur = Store.bookCollectionIds(booklistPickBookId);
+    if (cur.indexOf(c.id) < 0) cur.push(c.id);
+    Store.setBookCollections(booklistPickBookId, cur);
+    $('#booklistPickNew').value = '';
+    renderBooklistPick();
+    toast('已新建书单「' + c.name + '」并加入');
+  }
+
+  // ---------------------------------------------------------------- 合集编辑（封面 / 简介 / 色块）
+  function readCoverFile(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onerror = () => reject(new Error('读取失败'));
+      fr.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const max = 480;
+          const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || 1) * scale));
+          const h = Math.max(1, Math.round((img.height || 1) * scale));
+          const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          try { resolve(cv.toDataURL('image/jpeg', 0.82)); } catch (e) { resolve(fr.result); }
+        };
+        img.onerror = () => resolve(fr.result);
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  function openCollectionDialog(kind, id) {
+    collectionEdit = { kind, id: id || null };
+    const c = id ? Store.collection(id) : null;
+    const isBooks = kind === KIND_BOOKS;
+    $('#dlgCollectionTitle').textContent = c
+      ? (isBooks ? '编辑书单' : '编辑分类')
+      : (isBooks ? '新建书单' : '新建分类');
+    $('#colName').value = c ? c.name : '';
+    $('#colNote').value = c ? (c.note || '') : '';
+    collectionDraftCover = c ? (c.cover || '') : '';
+    buildColPalette(c ? c.color : '');
+    renderColCoverPreview();
+    openDlg('dlgCollection');
+  }
+  function buildColPalette(selected) {
+    collectionDraftColor = selected || '';
+    const box = $('#colPalette');
+    if (!box) return;
+    box.innerHTML = '';
+    WP8.forEach(cl => {
+      const b = el('button', 'accent-swatch' + ((collectionDraftColor || '').toUpperCase() === cl.hex.toUpperCase() ? ' on' : ''));
+      b.type = 'button'; b.title = cl.name + ' ' + cl.hex; b.style.background = cl.hex;
+      b.onclick = () => { collectionDraftColor = cl.hex; buildColPalette(cl.hex); renderColCoverPreview(); };
+      box.appendChild(b);
+    });
+  }
+  function renderColCoverPreview() {
+    const box = $('#colCoverPreview');
+    if (!box) return;
+    box.innerHTML = '';
+    box.style.background = '';
+    if (collectionDraftCover) {
+      const img = el('img'); img.src = collectionDraftCover; img.alt = '';
+      box.appendChild(img);
+      box.classList.add('has-img');
+    } else {
+      box.classList.remove('has-img');
+      const c = collectionEdit && collectionEdit.id ? Store.collection(collectionEdit.id) : null;
+      box.style.background = collectionDraftColor || (c && c.color) || 'var(--accent)';
+    }
+  }
+  function saveCollectionDialog() {
+    if (!collectionEdit) return;
+    const kind = collectionEdit.kind, id = collectionEdit.id;
+    const name = ($('#colName').value || '').trim();
+    if (!name) { toast('请输入名称'); return; }
+    if (name === '未分类') { toast('「未分类」是保留名称'); return; }
+    const patch = {
+      name,
+      note: ($('#colNote').value || '').trim(),
+      cover: collectionDraftCover,
+      color: collectionDraftColor || undefined
+    };
+    const linkFeed = pendingLinkFeedId;
+    pendingLinkFeedId = null;
+    if (id) {
+      if (!Store.updateCollection(id, patch)) { toast('保存失败：名称为空或与其他名称重复'); return; }
+      if (linkFeed) addFeedToCollection(linkFeed, id);
+      closeDlg(); refreshAll(); toast('已保存');
+    } else {
+      const c = Store.addCollection(kind, patch);
+      if (!c) { toast('新建失败：名称为空或与已有名称重复'); return; }
+      if (linkFeed) addFeedToCollection(linkFeed, c.id);
+      closeDlg(); refreshAll();
+      toast((kind === KIND_BOOKS ? '已新建书单「' : '已新建分类「') + c.name + '」');
+    }
+  }
+  function addFeedToCollection(feedId, cid) {
+    const cur = Store.feedCollectionIds(feedId);
+    if (cur.indexOf(cid) < 0) cur.push(cid);
+    Store.setFeedCollections(feedId, cur);
+  }
+  function refreshAll() {
+    renderShelf();
+    if (view === 'rss') renderRss();
   }
 
   // ================================================================ 导入
@@ -1133,16 +1501,16 @@
       ['Ctrl + B', '添加书签'], ['Ctrl + N', '写笔记'],
       ['Ctrl + T', '显示 / 隐藏目录'], ['Ctrl + Shift + B', '书签笔记侧栏'],
       ['Ctrl + L', '跳转到指定位置'], ['Ctrl + D', '切换深色模式'],
-      ['Ctrl + ,', '阅读设置'], ['Ctrl + 1', '回到书架'], ['Ctrl + Shift + D', '打开书库'],
+      ['Ctrl + ,', '阅读设置'], ['Ctrl + 1', '回到书架'], ['Ctrl + Shift + D', '打开书库（书架的次级页面）'],
       ['Ctrl + K', '命令面板（搜索书籍、文章与全部功能）'],
-      ['Ctrl + 3', '前往 RSS 首页'], ['F9', '进入 / 退出专注阅读'],
+      ['Ctrl + 2', '前往 RSS'], ['F9', '进入 / 退出专注阅读'],
       ['F11', '全屏'], ['F1', '快捷键一览'], ['Esc', '关闭对话框 / 返回书架'],
       ['选中文字', '浮动工具条：复制 / 书签 / 笔记 / 高亮'],
       ['拖拽文件到窗口', '批量导入 EPUB / PDF / TXT / MD']
     ];
     $('#helpBody').innerHTML = '<div class="kbd-grid">' + rows.map(([k, v]) =>
       '<div class="kbd-row"><span>' + Parsers.escapeHtml(v) + '</span><kbd>' + Parsers.escapeHtml(k) + '</kbd></div>').join('') + '</div>' +
-      '<p class="hint-text" style="margin-top:16px;line-height:1.8">提示：正文里点鼠标右键可呼出选中工具条；书架上右键书籍可重命名或移除。窗口大小与位置会在退出时自动记住。</p>';
+      '<p class="hint-text" style="margin-top:16px;line-height:1.8">提示：正文里点鼠标右键可呼出选中工具条；书架上右键书籍可加入书单、重命名或移除；在书架里点「逛书库」进入书库。</p>';
   }
 
   // ================================================================ 菜单动作（Electron）
@@ -1167,7 +1535,7 @@
     'next-chapter': () => stepChapter(1),
     'goto': () => { if (!cur) return toast('先打开一本书'); openDlg('dlgGoto'); },
     'help': () => { buildHelp(); openDlg('dlgHelp'); },
-    'about': () => toast('阅书 Reader 桌面版 v1.9.3 · EPUB / PDF / TXT / MD', 3500)
+    'about': () => toast('阅书 Reader 桌面版 v3.0.0 · EPUB / PDF / TXT / MD', 3500)
   };
 
   function changeFont(d) {
@@ -1203,6 +1571,8 @@
     // 对话框内
     const dlgOpen = !$('#modalMask').hidden;
     if (k === 'Escape') {
+      const cm = $('#ctxMenu');
+      if (cm && !cm.hidden) { closeCtxMenu(); e.preventDefault(); return; }
       if (dlgOpen) { closeDlg(); e.preventDefault(); }
       else if (view === 'reader') { saveProgress(); switchView('shelf'); e.preventDefault(); }
       hideSelectionBar();
@@ -1224,8 +1594,7 @@
         'o': importBooks, 'f': MENU_ACTIONS.search, 'b': e.shiftKey ? MENU_ACTIONS.sidepanel : addBookmark,
         'n': MENU_ACTIONS.note, 't': MENU_ACTIONS.toc, 'd': toggleDark,
         'l': MENU_ACTIONS.goto, ',': MENU_ACTIONS.settings,
-        '1': () => switchView('shelf'), '2': () => switchView('discover'),
-        '3': () => switchView('rss'),
+        '1': () => switchView('shelf'), '2': () => switchView('rss'),
         '=': () => changeFont(1), '+': () => changeFont(1), '-': () => changeFont(-1)
       };
       if (e.shiftKey && k.toLowerCase() === 'd') { switchView('discover'); e.preventDefault(); return; }
@@ -1253,7 +1622,8 @@
     $('#btnHome').onclick = () => switchView('shelf');
     $$('.nav-item').forEach(b => b.onclick = () => switchView(b.dataset.view));
     $('#navShelf').onclick = () => switchView('shelf');
-    $('#navDiscover').onclick = () => switchView('discover');
+    const btnDisBack = $('#btnDiscoverBack');
+    if (btnDisBack) btnDisBack.onclick = () => switchView('shelf');
     $('#btnSettings').onclick = () => { ReaderAPI.dataDir().then(d => { $('#setDataDir').textContent = d; }); openDlg('dlgSettings'); };
     $('#btnHelp').onclick = MENU_ACTIONS.help;
     $('#btnToc').onclick = MENU_ACTIONS.toc;
@@ -1378,13 +1748,33 @@
     }
     $('#btnRssAddFeed').onclick = openRssFeedDlg;
     $('#btnRssFeedSave').onclick = saveRssFeed;
-    const btnCat = $('#btnRssManageCategory');
-    if (btnCat) btnCat.onclick = openRssCategoryDlg;
-    const btnCatAdd = $('#btnRssCatAdd');
-    if (btnCatAdd) btnCatAdd.onclick = addRssCategory;
-    const catNew = $('#rssCatNew');
-    if (catNew) catNew.onkeydown = (e) => { if (e.key === 'Enter') addRssCategory(); };
+    const btnAddCat = $('#btnRssAddCategory');
+    if (btnAddCat) btnAddCat.onclick = () => { rssCreatingCategory = true; renderRssCategories(); };
     $('#btnRssBack').onclick = () => { rssCurrentArticleId = null; renderRssList(); renderRssFeeds(); renderRssCategories(); };
+    // 书单 / 合集弹窗
+    $('#btnColSave').onclick = saveCollectionDialog;
+    $('#btnColCover').onclick = () => $('#colCoverFile').click();
+    $('#colCoverFile').onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      try { collectionDraftCover = await readCoverFile(file); renderColCoverPreview(); }
+      catch (err) { toast('封面读取失败'); }
+    };
+    $('#btnColCoverClear').onclick = () => { collectionDraftCover = ''; renderColCoverPreview(); };
+    $('#btnBooklistPickAdd').onclick = addBooklistFromPick;
+    $('#booklistPickNew').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') addBooklistFromPick(); };
+    $('#btnRenameBookSave').onclick = () => {
+      const id = $('#dlgRenameBook').dataset.bookId;
+      const name = ($('#renameBookInput').value || '').trim();
+      if (!id || !name) { toast('书名不能为空'); return; }
+      Store.updateBook(id, { title: name });
+      closeDlg(); renderShelf(); toast('已重命名');
+    };
+    document.addEventListener('mousedown', (e) => {
+      const m = $('#ctxMenu');
+      if (m && !m.hidden && !e.target.closest('#ctxMenu')) closeCtxMenu();
+    });
     $('#btnRssTranslate').onclick = doRssTranslate;
     $$('#rssModeSwitch button').forEach(b => b.onclick = () => {
       const a = Store.article(rssCurrentArticleId);
@@ -1464,7 +1854,8 @@
   // ================================================================ RSS 订阅
   let rssCurrentFeedId = null;      // null=该分类下全部订阅源
   let rssCurrentArticleId = null;
-  let rssCurrentCategory = null;    // null=全部分类
+  let rssCurrentCategory = null;    // null=全部分类；合集 id；或 UNCAT（未分类）
+  let rssCreatingCategory = false;  // 是否正在左侧栏就地新建分类
 
   function rssStatus(msg) { $('#rssStatus').innerHTML = msg || ''; }
   function rssEsc(s) {
@@ -1476,50 +1867,206 @@
     return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.toTimeString().slice(0, 5);
   }
 
-  /** 分类列表：全部 + 内置七类 + 用户自定义；计数按分类统计 */
+  /** 分类列表（rss 合集）：全部 + 分类（可多选归属）+ 未分类；支持拖拽排序 / 源拖入分类 */
   function renderRssCategories() {
     const box = $('#rssCategoryList');
     if (!box) return;
     box.innerHTML = '';
-    const mk = (name, label, count) => {
-      const item = el('button', 'rss-cat-item' + (rssCurrentCategory === name ? ' active' : ''));
-      item.innerHTML = '<span class="rss-cat-name">' + rssEsc(label) + '</span>' +
-        '<span class="rss-feed-count">' + count + '</span>';
+    if (rssCurrentCategory && rssCurrentCategory !== UNCAT && !Store.collection(rssCurrentCategory)) {
+      rssCurrentCategory = null;
+    }
+    const mkRow = (id, label, count, col) => {
+      const row = el('div', 'rss-cat-row' + (rssCurrentCategory === id ? ' active' : ''));
+      if (col) { row.dataset.colId = col.id; row.draggable = true; }
+      const item = el('button', 'rss-cat-item');
+      item.type = 'button';
+      if (col) item.appendChild(colSwatch(col, 'sm'));
+      item.appendChild(el('span', 'rss-cat-name', rssEsc(label)));
+      item.appendChild(el('span', 'rss-feed-count', String(count)));
       item.onclick = () => {
-        rssCurrentCategory = (rssCurrentCategory === name ? null : name);
+        rssCurrentCategory = (rssCurrentCategory === id ? null : id);
         rssCurrentFeedId = null;
         rssCurrentArticleId = null;
         renderRss();
       };
-      box.appendChild(item);
+      row.appendChild(item);
+      if (col) {
+        const more = el('button', 'rss-row-more', '⋯');
+        more.type = 'button';
+        more.title = '分类操作（编辑资料 / 改名 / 排序 / 删除）';
+        more.onclick = (ev) => {
+          ev.stopPropagation();
+          const r = more.getBoundingClientRect();
+          showCategoryMenu(col, r.right - 8, r.bottom + 4);
+        };
+        item.oncontextmenu = (e) => { e.preventDefault(); showCategoryMenu(col, e.clientX, e.clientY); };
+        row.appendChild(more);
+        row.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('text/x-col-id', col.id);
+          e.dataTransfer.effectAllowed = 'move';
+          row.classList.add('dragging');
+        });
+        row.addEventListener('dragend', () => row.classList.remove('dragging'));
+        row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drop-target'); });
+        row.addEventListener('dragleave', () => row.classList.remove('drop-target'));
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          row.classList.remove('drop-target');
+          const feedId = e.dataTransfer.getData('text/x-feed-id');
+          const colId = e.dataTransfer.getData('text/x-col-id');
+          if (feedId) {
+            addFeedToCollection(feedId, col.id);
+            renderRss();
+            toast('已加入「' + col.name + '」');
+            return;
+          }
+          if (colId && colId !== col.id) {
+            const ids = Store.collections(KIND_RSS).map(x => x.id);
+            const from = ids.indexOf(colId);
+            if (from >= 0) {
+              ids.splice(from, 1);
+              const to = ids.indexOf(col.id);
+              ids.splice(to < 0 ? ids.length : to, 0, colId);
+              Store.reorderCollections(KIND_RSS, ids);
+              renderRss();
+            }
+          }
+        });
+      }
+      if (id === UNCAT) {
+        row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drop-target'); });
+        row.addEventListener('dragleave', () => row.classList.remove('drop-target'));
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          row.classList.remove('drop-target');
+          const feedId = e.dataTransfer.getData('text/x-feed-id');
+          if (feedId) { Store.setFeedCollections(feedId, []); renderRss(); toast('已移回未分类'); }
+        });
+      }
+      box.appendChild(row);
     };
-    mk(null, '全部文章', Store.articles().length);
-    Store.categories().forEach(c => mk(c, c, Store.articles(null, c).length));
-    const unc = Store.articles(null, '未分类').length;
-    if (unc) mk('未分类', '未分类', unc);
+    mkRow(null, '全部文章', Store.articles().length, null);
+    Store.collections(KIND_RSS).forEach(c => mkRow(c.id, c.name, Store.articles(null, c.id).length, c));
+    const unc = Store.articles(null, UNCAT).length;
+    if (unc) mkRow(UNCAT, '未分类', unc, null);
+    if (rssCreatingCategory) {
+      const row = el('div', 'rss-cat-new');
+      const inp = el('input', 'inline-rename');
+      inp.type = 'text'; inp.placeholder = '输入新分类名称，回车创建'; inp.maxLength = 30;
+      inp.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          const name = inp.value.trim();
+          rssCreatingCategory = false;
+          if (name) {
+            const c = Store.addCollection(KIND_RSS, { name });
+            if (!c) toast('新建失败：名称为空或与已有分类重复');
+            else toast('已新建分类「' + c.name + '」');
+          }
+          renderRssCategories();
+        } else if (e.key === 'Escape') { rssCreatingCategory = false; renderRssCategories(); }
+      };
+      inp.onblur = () => { if (rssCreatingCategory) { rssCreatingCategory = false; renderRssCategories(); } };
+      row.appendChild(inp);
+      box.appendChild(row);
+      setTimeout(() => inp.focus(), 0);
+    }
+  }
+
+  function showCategoryMenu(c, x, y) {
+    const list = Store.collections(KIND_RSS);
+    const idx = list.findIndex(v => v.id === c.id);
+    openCtxMenuAt(x, y, [
+      { label: '编辑资料（封面 / 简介）', act: 'cat-edit', run: () => openCollectionDialog(KIND_RSS, c.id) },
+      { label: '重命名', act: 'cat-rename', run: () => startCollectionRename(c.id, KIND_RSS) },
+      { sep: true },
+      { label: '上移', act: 'cat-up', disabled: idx <= 0, run: () => { Store.moveCollection(c.id, -1); renderRss(); } },
+      { label: '下移', act: 'cat-down', disabled: idx < 0 || idx >= list.length - 1, run: () => { Store.moveCollection(c.id, 1); renderRss(); } },
+      { sep: true },
+      {
+        label: '删除分类', act: 'cat-del', danger: true, run: () => confirmDo('删除分类',
+          '删除「' + c.name + '」？订阅源不会被删除；如果它还属于其他分类，会继续保留在那里，否则退回「未分类」。', () => {
+            Store.removeCollection(c.id);
+            if (rssCurrentCategory === c.id) rssCurrentCategory = null;
+            renderRss(); toast('已删除分类');
+          })
+      }
+    ]);
+  }
+
+  function showFeedMenu(f, x, y) {
+    const items = [];
+    items.push({ label: '重命名', act: 'feed-rename', run: () => renameFeedInline(f) });
+    items.push({ sep: true });
+    items.push({ head: '所属分类（可多选）' });
+    const linked = new Set(Store.feedCollectionIds(f.id));
+    const cols = Store.collections(KIND_RSS);
+    cols.forEach(c => {
+      items.push({
+        label: c.name, act: 'feed-cat-' + c.id, checked: linked.has(c.id), keepOpen: true,
+        run: () => { Store.toggleObjectCollection(KIND_RSS, f.id, c.id); renderRss(); showFeedMenu(f, x, y); }
+      });
+    });
+    if (!cols.length) items.push({ label: '还没有分类', act: 'feed-nocat', disabled: true });
+    if (linked.size) {
+      items.push({
+        label: '移回未分类（清空归属）', act: 'feed-uncat',
+        run: () => { Store.setFeedCollections(f.id, []); renderRss(); toast('已移回未分类'); }
+      });
+    }
+    items.push({ label: '＋ 新建分类并加入…', act: 'feed-newcat', run: () => { pendingLinkFeedId = f.id; openCollectionDialog(KIND_RSS, null); } });
+    items.push({ sep: true });
+    items.push({
+      label: '删除订阅源', act: 'feed-del', danger: true, run: () => confirmDo('删除订阅源',
+        '删除「' + (f.title || f.url) + '」及其所有文章？此操作不可撤销。', () => {
+          Store.removeFeed(f.id);
+          if (rssCurrentFeedId === f.id) rssCurrentFeedId = null;
+          renderRss(); toast('已删除订阅源');
+        })
+    });
+    openCtxMenuAt(x, y, items);
+  }
+
+  function renameFeedInline(f) {
+    const host = document.querySelector('.rss-feed-item[data-feed-id="' + f.id + '"]');
+    if (!host) { openRssFeedDlg(); return; }
+    startInlineRename(host, f.title || f.url, (next) => {
+      if (!Store.renameFeed(f.id, next)) toast('改名失败：名称为空');
+      renderRss();
+    });
   }
 
   function renderRssFeeds() {
     const box = $('#rssFeedList');
     box.innerHTML = '';
-    // 当前分类下的订阅源；切换分类时订阅源列表同步收窄
+    // 当前分类下的订阅源（合集支持一个源属于多个分类）
     let feeds = Store.feeds();
-    if (rssCurrentCategory) {
-      feeds = feeds.filter(f => Store.categoryOf(f) === rssCurrentCategory);
+    const catCol = rssCurrentCategory && rssCurrentCategory !== UNCAT ? Store.collection(rssCurrentCategory) : null;
+    if (rssCurrentCategory === UNCAT) {
+      feeds = feeds.filter(f => Store.feedCollectionIds(f.id).length === 0);
+    } else if (catCol) {
+      feeds = feeds.filter(f => Store.feedCollectionIds(f.id).includes(catCol.id));
     }
-    const all = el('button', 'rss-feed-item' + (rssCurrentFeedId === null ? ' active' : ''));
+    const catLabel = rssCurrentCategory === UNCAT ? '未分类' : (catCol ? catCol.name : null);
+    const all = el('button', 'rss-feed-item rss-feed-all' + (rssCurrentFeedId === null ? ' active' : ''));
+    all.type = 'button';
     all.innerHTML = '<span class="rss-feed-name">' +
-      (rssCurrentCategory ? '全部「' + rssEsc(rssCurrentCategory) + '」' : '全部订阅源') +
+      (catLabel ? '全部「' + rssEsc(catLabel) + '」' : '全部订阅源') +
       '</span><span class="rss-feed-count">' + Store.articles(null, rssCurrentCategory).length + '</span>';
     all.onclick = () => { rssCurrentFeedId = null; rssCurrentArticleId = null; renderRss(); };
     box.appendChild(all);
     feeds.forEach(f => {
       const item = el('div', 'rss-feed-item' + (rssCurrentFeedId === f.id ? ' active' : ''));
+      item.dataset.feedId = f.id;
+      item.draggable = true;
       const main = el('button', 'rss-feed-main');
+      main.type = 'button';
       main.innerHTML = '<span class="rss-feed-name">' + rssEsc(f.title || f.url) + '</span>' +
         '<span class="rss-feed-count">' + Store.articles(f.id).length + '</span>';
       main.onclick = () => { rssCurrentFeedId = f.id; rssCurrentArticleId = null; renderRss(); };
+      main.oncontextmenu = (e) => { e.preventDefault(); showFeedMenu(f, e.clientX, e.clientY); };
       const star = el('button', 'rss-feed-star' + (f.recommended ? ' on' : ''), f.recommended ? '★' : '☆');
+      star.type = 'button';
       star.title = f.recommended ? '取消推荐（不再优先进头条）' : '设为推荐源（优先在头条出现）';
       star.onclick = (ev) => {
         ev.stopPropagation();
@@ -1528,17 +2075,21 @@
         renderRssFeeds();
         toast(on ? '已设为推荐源，头条将优先考虑' : '已取消推荐');
       };
-      const del = el('button', 'rss-feed-del', '×');
-      del.title = '删除订阅源';
-      del.onclick = (ev) => {
+      const more = el('button', 'rss-row-more', '⋯');
+      more.type = 'button';
+      more.title = '更多操作（重命名 / 所属分类 / 删除）';
+      more.onclick = (ev) => {
         ev.stopPropagation();
-        confirmDo('删除订阅源', '删除「' + (f.title || f.url) + '」及其所有文章？', () => {
-          Store.removeFeed(f.id);
-          if (rssCurrentFeedId === f.id) rssCurrentFeedId = null;
-          renderRss(); toast('已删除');
-        });
+        const r = more.getBoundingClientRect();
+        showFeedMenu(f, r.right - 8, r.bottom + 4);
       };
-      item.appendChild(main); item.appendChild(star); item.appendChild(del);
+      item.addEventListener('dragstart', (e) => {
+        e.dataTransfer.setData('text/x-feed-id', f.id);
+        e.dataTransfer.effectAllowed = 'copy';
+        item.classList.add('dragging');
+      });
+      item.addEventListener('dragend', () => item.classList.remove('dragging'));
+      item.appendChild(main); item.appendChild(star); item.appendChild(more);
       if (f.lastError) item.title = '抓取失败：' + f.lastError;
       box.appendChild(item);
     });
@@ -1548,9 +2099,23 @@
     $('#rssArticle').hidden = true;
     $('#rssArticleTools').hidden = true;
     $('#btnRssBack').hidden = true;
-    $('#rssTitle').textContent = rssCurrentFeedId
-      ? (Store.feed(rssCurrentFeedId)?.title || 'RSS')
-      : (rssCurrentCategory ? '分类：' + rssCurrentCategory : '全部文章');
+    const catCol = rssCurrentCategory && rssCurrentCategory !== UNCAT ? Store.collection(rssCurrentCategory) : null;
+    const catName = rssCurrentCategory === UNCAT ? '未分类' : (catCol ? catCol.name : '');
+    const feat = rssCurrentFeedId ? Store.feed(rssCurrentFeedId) : null;
+    $('#rssTitle').textContent = feat
+      ? (feat.title || 'RSS')
+      : (catName ? catName : '全部文章');
+    const sub = $('#rssSubtitle');
+    if (sub) {
+      if (feat) {
+        sub.textContent = Store.feedCollections(feat.id).map(c => c.name).join(' · ') || '未分类';
+      } else if (catCol && catCol.note) {
+        sub.textContent = catCol.note;
+      } else if (catCol) {
+        sub.textContent = '';
+      } else sub.textContent = '';
+      sub.hidden = !sub.textContent;
+    }
     const list = $('#rssList');
     list.innerHTML = '';
     const articles = Store.articles(rssCurrentFeedId, rssCurrentCategory);
@@ -1562,10 +2127,11 @@
     list.hidden = showFront;
     if (showFront) {
       $('#rssTitle').textContent = '今日头条';
+      if (sub) { sub.hidden = true; sub.textContent = ''; }
       try {
         window.FrontPage.render(fp, articles, {
           feedOf: (id) => Store.feed(id),
-          categoryOf: (fid) => (Store.feed(fid) || {}).category || '未分类',
+          categoryOf: (fid) => Store.categoryOf(Store.feed(fid)),
           recommendedIds: Store.recommendedIds(),
           localize: localizeImage,
           onOpen: (id) => openRssArticle(id)
@@ -1578,8 +2144,8 @@
     }
     if (!articles.length) {
       list.appendChild(el('div', 'rss-empty',
-        rssCurrentCategory
-          ? '「' + rssEsc(rssCurrentCategory) + '」下还没有文章，点左下角「↻ 刷新全部」抓一次。'
+        catName
+          ? '「' + rssEsc(catName) + '」下还没有文章，点左下角「刷新全部」抓一次。'
           : '还没有文章。先添加一个订阅源，再点「刷新全部」。'));
       return;
     }
@@ -1630,6 +2196,8 @@
     $('#rssArticleTools').hidden = false;
     $('#btnRssBack').hidden = false;
     $('#rssTitle').textContent = a.title;
+    const rsub = $('#rssSubtitle');
+    if (rsub) { rsub.hidden = true; rsub.textContent = ''; }
     $('#rssArticleTitle').textContent = a.title;
     const feed = Store.feed(a.feedId);
     $('#rssArticleMeta').innerHTML =
@@ -1765,27 +2333,45 @@
     } catch (e) {}
   }
 
-  function fillCategorySelect(sel, selected) {
-    if (!sel) return;
-    const opts = ['未分类'].concat(Store.categories());
-    sel.innerHTML = opts.map(c => '<option value="' + rssEsc(c) + '"' +
-      (c === (selected || '未分类') ? ' selected' : '') + '>' + rssEsc(c) + '</option>').join('');
+  function renderFeedCategoryChecks(selectedIds) {
+    const box = $('#rssFeedCats');
+    if (!box) return;
+    box.innerHTML = '';
+    const sel = new Set(selectedIds || []);
+    const cols = Store.collections(KIND_RSS);
+    if (!cols.length) {
+      box.appendChild(el('div', 'hint-text', '还没有分类；添加后会先放在「未分类」，可随时在左栏新建分类。'));
+      return;
+    }
+    cols.forEach(c => {
+      const row = el('label', 'check-row' + (sel.has(c.id) ? ' on' : ''));
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = sel.has(c.id); cb.value = c.id;
+      row.appendChild(cb);
+      row.appendChild(colSwatch(c, 'sm'));
+      row.appendChild(el('span', 'check-row-name', rssEsc(c.name)));
+      box.appendChild(row);
+    });
   }
 
   function openRssFeedDlg() {
     $('#rssFeedUrl').value = ''; $('#rssFeedName').value = '';
-    fillCategorySelect($('#rssFeedCategory'), rssCurrentCategory || '未分类');
+    const pre = (rssCurrentCategory && rssCurrentCategory !== UNCAT && Store.collection(rssCurrentCategory))
+      ? [rssCurrentCategory] : [];
+    renderFeedCategoryChecks(pre);
     openDlg('dlgRssFeed');
   }
   async function saveRssFeed() {
     const url = ($('#rssFeedUrl').value || '').trim();
     if (!/^https?:\/\//i.test(url)) { toast('请输入 http(s) 开头的 feed 地址'); return; }
     const name = ($('#rssFeedName').value || '').trim();
-    const category = ($('#rssFeedCategory')?.value || '未分类').trim();
+    const collectionIds = $$('#rssFeedCats input[type=checkbox]').filter(cb => cb.checked).map(cb => cb.value);
     busy(true, '正在读取订阅源…');
     try {
       const probe = await Rss.fetch({ url, title: name });
-      const f = Store.addFeed({ url, title: name || probe.title || url, siteUrl: probe.siteUrl, description: probe.description, category });
+      const f = Store.addFeed({
+        url, title: name || probe.title || url, siteUrl: probe.siteUrl,
+        description: probe.description, collectionIds
+      });
       rssCurrentCategory = null;
       // 立即抓一次该源
       const parsed = probe;
@@ -1799,85 +2385,6 @@
     } catch (e) {
       toast('读取失败：' + ((e && e.message) || e));
     } finally { busy(false); }
-  }
-
-  // ---------------------------------------------------------------- 分类管理
-  function openRssCategoryDlg() {
-    $('#rssCatNew').value = '';
-    renderRssCatManage();
-    renderRssCatFeeds();
-    openDlg('dlgRssCategory');
-  }
-
-  function renderRssCatManage() {
-    const box = $('#rssCatManage');
-    if (!box) return;
-    box.innerHTML = '';
-    Store.categories().forEach(c => {
-      const row = el('div', 'rss-cat-row');
-      row.innerHTML = '<span class="rss-cat-row-name">' + rssEsc(c) + '</span>' +
-        (Store.isBuiltinCategory(c)
-          ? '<span class="rss-cat-tag">内置</span>'
-          : '<span class="rss-cat-tag custom">自定义</span>');
-      const rename = el('button', 'tb sq', '');
-      rename.title = '重命名';
-      rename.innerHTML = '<svg class="ico sm"><use href="#i-note"/></svg>';
-      rename.onclick = () => {
-        const next = window.prompt('把分类「' + c + '」改名为：', c);
-        if (next == null) return;
-        if (Store.renameCategory(c, next.trim())) {
-          if (rssCurrentCategory === c) rssCurrentCategory = next.trim();
-          renderRssCatManage(); renderRssCatFeeds(); renderRss();
-          toast('分类已改名');
-        } else toast('改名失败：名称为空或与其他分类重复');
-      };
-      const del = el('button', 'tb sq', '×');
-      del.title = '删除分类';
-      del.onclick = () => {
-        confirmDo('删除分类', '删除「' + c + '」？归属它的订阅源会移回「未分类」，不会被删除。', () => {
-          Store.removeCategory(c);
-          if (rssCurrentCategory === c) rssCurrentCategory = null;
-          renderRssCatManage(); renderRssCatFeeds(); renderRss();
-          toast('已删除分类');
-        });
-      };
-      row.appendChild(rename); row.appendChild(del);
-      box.appendChild(row);
-    });
-  }
-
-  function renderRssCatFeeds() {
-    const box = $('#rssCatFeeds');
-    if (!box) return;
-    box.innerHTML = '';
-    const options = ['未分类'].concat(Store.categories());
-    Store.feeds().forEach(f => {
-      const row = el('div', 'rss-cat-feed-row');
-      const name = el('span', 'rss-cat-feed-name', f.title || f.url);
-      name.title = f.url;
-      const sel = document.createElement('select');
-      sel.className = 'rss-cat-feed-sel';
-      sel.innerHTML = options.map(c => '<option value="' + rssEsc(c) + '"' +
-        (c === Store.categoryOf(f) ? ' selected' : '') + '>' + rssEsc(c) + '</option>').join('');
-      sel.onchange = () => {
-        Store.setFeedCategory(f.id, sel.value);
-        renderRss();
-        toast('已归入「' + sel.value + '」');
-      };
-      row.appendChild(name); row.appendChild(sel);
-      box.appendChild(row);
-    });
-    if (!Store.feeds().length) box.appendChild(el('div', 'hint-text', '还没有订阅源。'));
-  }
-
-  function addRssCategory() {
-    const v = ($('#rssCatNew').value || '').trim();
-    if (!v) { toast('请输入分类名称'); return; }
-    if (Store.addCategory(v)) {
-      $('#rssCatNew').value = '';
-      renderRssCatManage(); renderRssCatFeeds(); renderRss();
-      toast('已新建分类「' + v + '」');
-    } else toast('新建失败：名称为空或与已有分类重复');
   }
 
   // ---------------------------------------------------------------- 默认使用说明
@@ -1946,6 +2453,7 @@
     let opened = null;
     try {
       await Store.init();
+      buildAccentPalette();
       buildBgChips();
       applySettings();
       bind();
@@ -1980,7 +2488,8 @@
       window.__reader = {
         openBook, importFiles, switchView, openRssArticle, localizeImage, toast,
         Store, Parsers, Opds, AutoRefresh: window.AutoRefresh, Motivation: window.Motivation,
-        openBadges, get cur() { return cur; }
+        openBadges, openCollectionDialog, openRssFeedDlg, openBooklistPick, renderShelf, renderRss, applySettings,
+        get cur() { return cur; }
       };
       if (opened) await opened;
     } catch (e) {
