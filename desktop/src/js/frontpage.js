@@ -256,14 +256,16 @@
     var rest = picked.pool.filter(function (s) {
       return !headIds[String(s.article.id)] && !hidden[String(s.article.id)];
     });
-    var secondary = rest.slice(0, 6);
+    var secondary = rest.slice(0, 2);
     var secondaryIds = {}; secondary.forEach(function (s) { secondaryIds[String(s.article.id)] = 1; });
     var latest = rest.filter(function (s) { return !secondaryIds[String(s.article.id)]; }).slice(0, 12);
 
     current = {
       container: container, articles: articles, opts: opts, ctx: ctx, state: state,
       scored: scored, picked: picked, heads: heads, secondary: secondary, latest: latest,
-      index: 0, timer: null
+      index: 0, timer: null,
+      rotate: opts.autoRotate !== false && opts.liveTiles !== false,
+      hover: false
     };
     if (!heads.length) {
       container.innerHTML = '<div class="rss-empty">暂时没有可用于头条的文章，先点「刷新全部」抓一次。</div>';
@@ -276,123 +278,175 @@
 
   function draw() {
     if (!current) return;
-    var c = current, h = c.heads[c.index], a = h.article, sg = h.signals;
+    var c = current;
+    if (!c.heads.length) {
+      c.container.innerHTML = '<div class="rss-empty">暂时没有可用于头条的文章，先点「刷新全部」抓一次。</div>';
+      return;
+    }
+    var h0 = c.heads[c.index], a0 = h0.article, sg0 = h0.signals;
     var html = '';
 
-    html += '<div class="fp-eyebrow">今日头条 · 由规则排序，不含阅读量或点击数据</div>';
-    html += '<div class="fp-headline' + (sg.hasImg ? '' : ' noimg') + '" data-cat="' + esc(sg.category) +
-            '" id="fpHeadline"><div class="fp-headline-shade"></div>' +
-            '<div class="fp-headline-text">' +
-              '<div class="fp-headline-cat">' + esc(sg.category) + '</div>' +
-              '<div class="fp-headline-title">' + esc(a.title) + '</div>' +
-              '<div class="fp-headline-meta">' + esc(sg.feedTitle) + ' · ' + esc(timeLabel(a)) +
-              (sg.pinned ? ' · 已置顶' : '') + '</div>' +
-            '</div></div>';
+    html += '<div class="fp-topline"><span class="fp-eyebrow">今日头条</span>' +
+            '<span class="fp-rule">' + esc(sg0.category) + ' · 更新于刚刚 · 共 ' + c.articles.length + ' 篇</span></div>';
 
-    html += '<div class="fp-dots">' +
-      '<button class="fp-nav" id="fpPrev" title="上一条 (←)"><svg class="ico sm"><use href="#i-chevron-left"/></svg></button>' +
-      c.heads.map(function (_, i) {
-        return '<button class="fp-dot' + (i === c.index ? ' active' : '') + '" data-i="' + i + '" title="第 ' + (i + 1) + ' 条"></button>';
-      }).join('') +
-      '<button class="fp-nav" id="fpNext" title="下一条 (→)"><svg class="ico sm"><use href="#i-chevron-right"/></svg></button>' +
-      '</div>';
+    html += '<div class="fp-hero-grid' + (c.secondary.length ? '' : ' no-secondary') + '">';
+    // 头条大磁贴：5 条头条全部预渲染成 slide，轮播只切 active 类，不重载图片
+    html += '<div class="fp-headline fp-live" id="fpHeadline" data-interval="8000"><div class="fp-slides">';
+    c.heads.forEach(function (h, i) {
+      var a = h.article, sg = h.signals;
+      html += '<div class="fp-slide' + (i === c.index ? ' active' : '') + (sg.hasImg ? '' : ' noimg') +
+              '" data-slide="' + i + '" data-cat="' + esc(sg.category) + '" data-open="' + esc(a.id) + '">' +
+              (sg.hasImg ? '<div class="fp-slide-img" data-img="' + esc(a.cover) + '"></div>' : '<div class="fp-slide-img noimg"></div>') +
+              '<div class="tile-shade"></div><div class="tile-grad"></div>' +
+              '<div class="fp-slide-text">' +
+                '<div class="fp-headline-cat">' + (sg.recommended ? '★ ' : '') + esc(sg.category) + '</div>' +
+                '<div class="fp-headline-title">' + esc(a.title) + '</div>' +
+                '<div class="fp-headline-meta">' + esc(sg.feedTitle) + ' · ' + esc(timeLabel(a)) +
+                  (sg.pinned ? ' · 已置顶' : '') + '</div>' +
+              '</div></div>';
+    });
+    html += '</div>' +
+      '<div class="fp-dots">' +
+        '<button class="fp-nav" id="fpPrev" title="上一条 (←)"><svg class="ico sm"><use href="#i-chevron-left"/></svg></button>' +
+        c.heads.map(function (_, i) {
+          return '<button class="fp-dot' + (i === c.index ? ' active' : '') + '" data-i="' + i + '" title="第 ' + (i + 1) + ' 条"></button>';
+        }).join('') +
+        '<span class="fp-count">' + (c.index + 1) + ' / ' + c.heads.length + '</span>' +
+        '<button class="fp-nav" id="fpNext" title="下一条 (→)"><svg class="ico sm"><use href="#i-chevron-right"/></svg></button>' +
+      '</div>' +
+    '</div>';
+
+    if (c.secondary.length) {
+      html += '<div class="fp-secondary">';
+      c.secondary.slice(0, 2).forEach(function (s) {
+        var x = s.article;
+        html += '<div class="fp-tile' + (x.cover ? '' : ' noimg') + '" data-open="' + esc(x.id) + '">' +
+          (x.cover ? '<div class="fp-tile-img" data-img="' + esc(x.cover) + '" data-cat="' + esc(s.signals.category) + '"></div>' : '<div class="fp-tile-img noimg"></div>') +
+          '<div class="tile-shade"></div><div class="tile-grad"></div>' +
+          '<div class="fp-tile-body">' +
+            '<div class="fp-tile-cat">' + (s.signals.recommended ? '★ ' : '') + esc(s.signals.category) + '</div>' +
+            '<div class="fp-tile-title">' + esc(x.title) + '</div>' +
+            '<div class="fp-tile-meta">' + esc(s.signals.feedTitle) + ' · ' + esc(timeLabel(x)) + '</div>' +
+          '</div></div>';
+      });
+      html += '</div>';
+    }
+    html += '</div>';
 
     html += '<div class="fp-actions">' +
       '<button id="fpWhyBtn"><svg class="ico sm"><use href="#i-info"/></svg> 为什么是头条</button>' +
-      '<button id="fpPinBtn" class="' + (sg.pinned ? 'on' : '') + '"><svg class="ico sm"><use href="#i-pin"/></svg> ' +
-        (sg.pinned ? '取消置顶' : '置顶这条') + '</button>' +
+      '<button id="fpPinBtn" class="' + (sg0.pinned ? 'on' : '') + '"><svg class="ico sm"><use href="#i-pin"/></svg> ' +
+        (sg0.pinned ? '取消置顶' : '置顶这条') + '</button>' +
       '<button id="fpHideBtn"><svg class="ico sm"><use href="#i-eye-off"/></svg> 不看这条</button>' +
-      '<button id="fpRotateBtn" class="' + (c.state.autoRotate ? 'on' : '') + '">自动轮播：' +
-        (c.state.autoRotate ? '开' : '关') + '</button>' +
+      '<button id="fpRotateBtn" class="' + (c.rotate ? 'on' : '') + '">自动轮播：' +
+        (c.rotate ? '开' : '关') + '</button>' +
       '</div>';
     html += '<div class="fp-why" id="fpWhy" hidden></div>';
 
-    if (c.secondary.length) {
-      html += '<div class="fp-section">次条</div><div class="fp-secondary">';
-      c.secondary.forEach(function (s) {
-        var x = s.article;
-        html += '<div class="fp-tile" data-open="' + esc(x.id) + '">' +
-          '<div class="fp-tile-img' + (x.cover ? '' : ' noimg') + '" data-img="' + esc(x.cover || '') + '">' +
-            (x.cover ? '' : '<span>' + esc(s.signals.category) + '</span>') + '</div>' +
-          '<div class="fp-tile-body"><div class="fp-tile-title">' + esc(x.title) + '</div>' +
-          '<div class="fp-tile-meta">' + esc(s.signals.feedTitle) + ' · ' + esc(timeLabel(x)) + '</div></div></div>';
-      });
-      html += '</div>';
-    }
     if (c.latest.length) {
-      html += '<div class="fp-section">最新</div><div class="fp-latest">';
-      c.latest.forEach(function (s) {
+      html += '<div class="fp-section"><span>最新更新</span><em>全部 ' + c.latest.length + ' 条 · 按时间排序</em></div><div class="fp-latest">';
+      c.latest.slice(0, 8).forEach(function (s) {
         var x = s.article;
-        html += '<div class="fp-row" data-open="' + esc(x.id) + '">' +
-          (x.cover ? '<img class="fp-row-thumb" data-img="' + esc(x.cover) + '" alt="">'
-                   : '<div class="fp-row-thumb" style="display:grid;place-items:center;background:var(--ui-accent);color:#fff;font-size:11px">' + esc(s.signals.category) + '</div>') +
-          '<div class="fp-row-body"><div class="fp-row-title">' + esc(x.title) + '</div>' +
-          '<div class="fp-row-meta">' + esc(s.signals.feedTitle) + ' · ' + esc(timeLabel(x)) + '</div></div></div>';
+        html += '<div class="fp-row' + (x.cover ? '' : ' noimg') + '" data-open="' + esc(x.id) + '">' +
+          (x.cover ? '<div class="fp-row-thumb" data-img="' + esc(x.cover) + '" data-cat="' + esc(s.signals.category) + '"></div>'
+                   : '<div class="fp-row-thumb noimg"></div>') +
+          '<div class="tile-shade"></div><div class="tile-grad"></div>' +
+          '<div class="fp-row-body">' +
+            '<div class="fp-row-cat">' + (s.signals.recommended ? '★ ' : '') + esc(s.signals.category) + '</div>' +
+            '<div class="fp-row-title">' + esc(x.title) + '</div>' +
+            '<div class="fp-row-meta">' + esc(s.signals.feedTitle) + ' · ' + esc(timeLabel(x)) + '</div>' +
+          '</div></div>';
       });
       html += '</div>';
     }
-    html += '<p class="hint-text" style="margin-top:26px;line-height:1.8">头条依据「跨源重复度 + 时间衰减」的公开规则排序，标为★推荐的订阅源会获得优先加权，并受有头图优先、单源配额与分类多样性三道门槛约束。RSS 协议不提供阅读量、点赞或点击数据，本页不推测、不显示这类数字。点左侧分类或订阅源可回到按时间排列的完整列表。</p>';
+    html += '<p class="fp-foot">头条依据「跨源重复度 + 时间衰减」的公开规则排序，标为 ★ 推荐的订阅源会获得优先加权；不包含阅读量、点赞或点击数据。点右上的「分类」可管理订阅源、分类与筛选。</p>';
 
     c.container.innerHTML = html;
 
-    // 头条头图：复用既有 __imgcache__ 管线，失败降级为分类实底色块。
-    // DOM 顺序必须是 holder → shade → text，否则遮罩会盖住标题。
-    var hero = c.container.querySelector('#fpHeadline');
-    if (sg.hasImg) {
-      var holder = document.createElement('div');
-      holder.style.cssText = 'position:absolute;inset:0';
-      hero.insertBefore(holder, hero.firstChild);
-      imgInto(holder, a.cover, c.opts, function () {
-        holder.remove();
-        hero.classList.add('noimg');
-      });
-    }
-    // 次条 / 最新流的头图
+    // 背景图：复用 __imgcache__ 管线，失败自动降级为强调色纯色磁贴
     Array.prototype.forEach.call(c.container.querySelectorAll('[data-img]'), function (node) {
       var url = node.getAttribute('data-img');
       if (!url) return;
-      if (node.tagName === 'IMG') {
-        var fail = function () { node.style.visibility = 'hidden'; };
-        node.onerror = fail;
-        if (c.opts && typeof c.opts.localize === 'function') {
-          try { c.opts.localize(node, url, fail); } catch (e) { node.src = url; }
-        } else node.src = url;
-      } else {
-        imgInto(node, url, c.opts, function () { node.classList.add('noimg'); node.innerHTML = '<span>' + esc(sg.category) + '</span>'; });
-      }
+      var cat = node.getAttribute('data-cat') || '';
+      imgInto(node, url, c.opts, function () {
+        node.classList.add('noimg');
+        if (node.classList.contains('fp-slide-img') || node.classList.contains('fp-row-thumb')) {
+          node.innerHTML = '<span>' + esc(cat) + '</span>';
+        }
+      });
     });
 
-    // 打开文章（不自己实现业务逻辑，交给 app.js）
+    // 打开文章
     Array.prototype.forEach.call(c.container.querySelectorAll('[data-open]'), function (node) {
       node.onclick = function () {
         if (c.opts.onOpen) c.opts.onOpen(node.getAttribute('data-open'));
       };
     });
-    hero.onclick = function () { if (c.opts.onOpen) c.opts.onOpen(a.id); };
+
+    // 悬停 / 聚焦暂停轮播
+    var hero = c.container.querySelector('#fpHeadline');
+    if (hero) {
+      hero.onmouseenter = function () { c.hover = true; };
+      hero.onmouseleave = function () { c.hover = false; };
+      hero.onfocusin = function () { c.hover = true; };
+      hero.onfocusout = function () { c.hover = false; };
+    }
 
     c.container.querySelector('#fpPrev').onclick = function () { go(-1); };
     c.container.querySelector('#fpNext').onclick = function () { go(1); };
     Array.prototype.forEach.call(c.container.querySelectorAll('.fp-dot'), function (d) {
-      d.onclick = function () { c.index = Number(d.dataset.i); draw(); };
+      d.onclick = function () { setHeadline(Number(d.dataset.i)); };
     });
     c.container.querySelector('#fpPinBtn').onclick = function () {
+      var a = c.heads[c.index].article;
       var id = String(a.id), p = c.state.pinned.map(String), k = p.indexOf(id);
       if (k >= 0) p.splice(k, 1); else p.unshift(id);
       c.state.pinned = p; saveState(c.state); render(c.container, c.articles, c.opts);
     };
     c.container.querySelector('#fpHideBtn').onclick = function () {
+      var a = c.heads[c.index].article;
       c.state.hidden.push(String(a.id)); saveState(c.state);
       render(c.container, c.articles, c.opts);
     };
     c.container.querySelector('#fpRotateBtn').onclick = function () {
-      c.state.autoRotate = !c.state.autoRotate; saveState(c.state);
-      draw(); setupRotate();
+      c.rotate = !c.rotate;
+      var b = c.container.querySelector('#fpRotateBtn');
+      if (b) { b.classList.toggle('on', c.rotate); b.textContent = '自动轮播：' + (c.rotate ? '开' : '关'); }
+      setupRotate();
     };
-    var why = c.container.querySelector('#fpWhy');
     c.container.querySelector('#fpWhyBtn').onclick = function () {
+      var why = c.container.querySelector('#fpWhy');
+      var h = c.heads[c.index];
       why.hidden = !why.hidden;
-      if (!why.hidden) why.innerHTML = explain(sg, c.picked.relaxed);
+      if (!why.hidden) why.innerHTML = explain(h.signals, c.picked.relaxed);
     };
+  }
+
+  function setHeadline(i) {
+    if (!current || !current.heads.length) return;
+    var c = current, n = c.heads.length;
+    c.index = ((i % n) + n) % n;
+    Array.prototype.forEach.call(c.container.querySelectorAll('.fp-slide'), function (s) {
+      s.classList.toggle('active', Number(s.dataset.slide) === c.index);
+    });
+    Array.prototype.forEach.call(c.container.querySelectorAll('.fp-dot'), function (d) {
+      d.classList.toggle('active', Number(d.dataset.i) === c.index);
+    });
+    var cnt = c.container.querySelector('.fp-count');
+    if (cnt) cnt.textContent = (c.index + 1) + ' / ' + n;
+    var why = c.container.querySelector('#fpWhy');
+    if (why) { why.hidden = true; why.innerHTML = ''; }
+    var topRule = c.container.querySelector('.fp-rule');
+    if (topRule) {
+      var sg = c.heads[c.index].signals;
+      topRule.textContent = sg.category + ' · 共 ' + c.articles.length + ' 篇';
+    }
+    var pin = c.container.querySelector('#fpPinBtn');
+    if (pin) {
+      var pinned = !!c.heads[c.index].signals.pinned;
+      pin.classList.toggle('on', pinned);
+      pin.innerHTML = '<svg class="ico sm"><use href="#i-pin"/></svg> ' + (pinned ? '取消置顶' : '置顶这条');
+    }
   }
 
   function explain(sg, relaxed) {
@@ -415,14 +469,20 @@
 
   function go(d) {
     if (!current || !current.heads.length) return;
-    current.index = (current.index + d + current.heads.length) % current.heads.length;
-    draw();
+    setHeadline(current.index + d);
   }
   function setupRotate() {
     if (!current) return;
     if (current.timer) { clearInterval(current.timer); current.timer = null; }
-    if (current.state.autoRotate && current.heads.length > 1) {
-      current.timer = setInterval(function () { if (current && current.state.autoRotate) go(1); }, 6000);
+    var on = current.rotate !== false && current.opts.liveTiles !== false && current.heads.length > 1;
+    if (on) {
+      current.timer = setInterval(function () {
+        if (!current || !current.container || current.container.hidden) return;
+        if (current.hover || document.hidden) return;
+        if (current.opts.liveTiles === false) return;
+        try { if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return; } catch (e) {}
+        go(1);
+      }, 8000);
     }
   }
   function bindKeys() {

@@ -230,11 +230,30 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
 
             Spacer(Modifier.height(16.dp))
 
-            // 主题色：Windows Phone 8 标准 20 色强调色板
-            Text("主题色（Windows Phone 8 标准 20 色）", style = MaterialTheme.typography.titleSmall)
+            // WP10 动态磁贴开关
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("动态磁贴", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "封面 / 头条磁贴自动翻面与轮播",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                PressFilterChip(
+                    selected = prefs.liveTiles,
+                    onClick = { scope.launch { settings.setLiveTiles(!prefs.liveTiles) } },
+                    label = { Text(if (prefs.liveTiles) "开" else "关") }
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // 主题色：Windows Phone 标准 20 色强调色板
+            Text("主题色（Windows Phone 标准 20 色）", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(2.dp))
             Text(
-                "强调色用于导航选中、按钮、分类色块与重点文字",
+                "强调色用于磁贴、Pivot 选中态、按钮与重点文字",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

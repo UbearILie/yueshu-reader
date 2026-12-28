@@ -152,7 +152,8 @@ fun AppNav() {
                         onOpenBook = { book -> navController.navigate(Route.reader(book.id)) },
                         onOpenSettings = { showSettings = true },
                         onOpenBadges = { navController.navigate(Route.BADGES) },
-                        onOpenDiscover = { navController.navigate(Route.DISCOVER) }
+                        onOpenDiscover = { navController.navigate(Route.DISCOVER) },
+                        onOpenRss = { selectTab(Route.RSS) }
                     )
                 }
 
@@ -172,7 +173,8 @@ fun AppNav() {
                     val vm: RssViewModel = viewModel()
                     RssListScreen(
                         vm = vm,
-                        onOpenArticle = { id -> navController.navigate(Route.rssArticle(id)) }
+                        onOpenArticle = { id -> navController.navigate(Route.rssArticle(id)) },
+                        onOpenSettings = { showSettings = true }
                     )
                 }
 

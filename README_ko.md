@@ -13,9 +13,9 @@
 
 | 플랫폼 | 기술 스택 | 디렉터리 | 버전 |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v3.0.1 |
-| Windows 데스크톱 (64비트) | Electron + 네이티브 JS | `desktop/` | v3.0.0 |
-| Windows 데스크톱 (32비트) | 동일, 별도 설치 프로그램 | `desktop/` | v3.0.0 (32비트) |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v3.2.0 |
+| Windows 데스크톱 (64비트) | Electron + 네이티브 JS | `desktop/` | v3.2.0 |
+| Windows 데스크톱 (32비트) | 동일, 별도 설치 프로그램 | `desktop/` | v3.2.0 (32비트) |
 | 웹 포터블 | 동일, 별도 브랜치 | `web/` | v1.9.4 (개발 중단) |
 
 두 데스크톱 버전은 같은 소스를 공유하고 기능이 동일하며, 실행 아키텍처만 다릅니다. **AppId와 설치 디렉터리가 독립적이라 동시에 설치하고 병렬로 업데이트할 수 있습니다**.
@@ -26,9 +26,9 @@ EPUB(자체 파서), PDF, TXT, MD 지원. 책장 / 책 목록(한 책을 여러 
 
 각 플랫폼 설치 프로그램은 [Releases](https://github.com/UbearILie/yueshu-reader/releases) 페이지에서 배포합니다:
 
-- `YueShuReader-Desktop-v3.0.0-Setup.exe`: Windows 설치 프로그램 (64비트, 권장)
-- `YueShuReader-Desktop-v3.0.0-Setup-x86.exe`: Windows 설치 프로그램 (32비트, 32비트 시스템이나 구형 기기용. 64비트 버전과 공존 가능)
-- `YueShuReader-Android-v3.0.1.apk`: Android 설치 프로그램
+- `YueShuReader-Desktop-v3.2.0-Setup.exe`: Windows 설치 프로그램 (64비트, 권장)
+- `YueShuReader-Desktop-v3.2.0-Setup-x86.exe`: Windows 설치 프로그램 (32비트, 32비트 시스템이나 구형 기기용. 64비트 버전과 공존 가능)
+- `YueShuReader-Android-v3.2.0.apk`: Android 설치 프로그램
 - `YueShuReader-Web-v1.9.4-portable.zip`: 웹 포터블 버전(개발 중단), 압축 해제 후 Chrome / Edge로 열기
 
 > 두 데스크톱 버전은 서로 다른 디렉터리(「YueShu Reader」와 「YueShu Reader 32位」)에 설치되어 서로 덮어쓰지 않고 데이터를 분리합니다. 시스템 아키텍처를 모르면 32비트 버전을 설치하세요. 64비트 Windows에서도 정상 작동합니다.
@@ -41,7 +41,7 @@ desktop/   Electron 메인 프로세스 + 렌더러 (src/에 index.html / js / r
 web/       포터블 렌더러와 실행 스크립트, 자체 CSP와 주입 로직 유지
 ```
 
-세 플랫폼은 파싱 접근법을 공유하며 상호작용은 플랫폼별로 새로 만들었습니다. Android와 데스크톱 모두 Windows Phone 8 Metro 스타일(순색 타일, 직각, 그림자 없음, WP8 표준 20색 테마)을 사용합니다. Android는 하단 바, 데스크톱은 텍스트 사이드바 + 명령 팔레트 + 집중 읽기입니다.
+세 플랫폼은 파싱 접근법을 공유하며 상호작용은 플랫폼별로 새로 만들었습니다. Android와 데스크톱 모두 Windows Phone 8/10 Metro 스타일을 사용합니다: 큰 Pivot 제목(책장 / 구독 / 설정), 표지와 기사 이미지가 가득한 라이브 타일(Flip / Cycle, 설정에서 켜고 끄기), 직각, 그림자 없음, WP 표준 20색에서 고르는 단일 강조색. 데스크톱에는 명령 팔레트와 집중 읽기가 더해집니다.
 
 ## 빌드
 

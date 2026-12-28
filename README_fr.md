@@ -13,9 +13,9 @@ Un lecteur multi-format qui privilégie le local, implémenté indépendamment s
 
 | Plateforme | Stack | Répertoire | Version |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v3.0.1 |
-| Windows desktop (64 bits) | Electron + JS natif | `desktop/` | v3.0.0 |
-| Windows desktop (32 bits) | Identique, installateur séparé | `desktop/` | v3.0.0 (32 bits) |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v3.2.0 |
+| Windows desktop (64 bits) | Electron + JS natif | `desktop/` | v3.2.0 |
+| Windows desktop (32 bits) | Identique, installateur séparé | `desktop/` | v3.2.0 (32 bits) |
 | Web portable | Identique, branche séparée | `web/` | v1.9.4 (plus développé) |
 
 Les deux versions desktop partagent le même code et ont les mêmes fonctionnalités ; seule l'architecture d'exécution diffère. Elles utilisent **des AppId et répertoires d'installation distincts : les deux peuvent être installés et mis à jour en parallèle**.
@@ -26,9 +26,9 @@ Prend en charge EPUB (analyseur maison), PDF, TXT, MD ; bibliothèque / listes d
 
 Les installateurs sont sur la page [Releases](https://github.com/UbearILie/yueshu-reader/releases) :
 
-- `YueShuReader-Desktop-v3.0.0-Setup.exe` : installateur Windows (64 bits, recommandé)
-- `YueShuReader-Desktop-v3.0.0-Setup-x86.exe` : installateur Windows (32 bits, pour systèmes 32 bits ou machines anciennes ; coexiste avec la version 64 bits)
-- `YueShuReader-Android-v3.0.1.apk` : installateur Android
+- `YueShuReader-Desktop-v3.2.0-Setup.exe` : installateur Windows (64 bits, recommandé)
+- `YueShuReader-Desktop-v3.2.0-Setup-x86.exe` : installateur Windows (32 bits, pour systèmes 32 bits ou machines anciennes ; coexiste avec la version 64 bits)
+- `YueShuReader-Android-v3.2.0.apk` : installateur Android
 - `YueShuReader-Web-v1.9.4-portable.zip` : version web portable (plus développée), dézippez et ouvrez avec Chrome / Edge
 
 > Les deux versions desktop s'installent dans des répertoires différents (« YueShu Reader » et « YueShu Reader 32位 ») : elles ne se remplacent pas et gardent des données séparées. Si vous ne connaissez pas l'architecture du système, installez la version 32 bits — elle fonctionne aussi sur Windows 64 bits.
@@ -41,7 +41,7 @@ desktop/   Processus principal Electron + couche de rendu (src/ avec index.html 
 web/       Rendu portable et script de lancement, avec son CSP et sa logique d'injection propres
 ```
 
-Les trois plateformes partagent la même approche d'analyse, avec des interactions refaites pour chacune. Android et desktop adoptent le style Metro de Windows Phone 8 (tuiles plates, angles droits, sans ombre, palette de 20 couleurs d'accent) ; Android avec barre inférieure, le desktop avec barre latérale textuelle + palette de commandes + lecture focalisée.
+Les trois plateformes partagent la même approche d'analyse, avec des interactions refaites pour chacune. Android et desktop adoptent le style Metro Windows Phone 8/10 : grands titres Pivot (Bibliothèque / Abonnements / Réglages), tuiles dynamiques pleine image avec couvertures et visuels d'articles (Flip / Cycle, activable dans les réglages), angles droits, sans ombre et une seule couleur d'accent parmi la palette WP de 20 couleurs ; le desktop ajoute une palette de commandes et la lecture focalisée.
 
 ## Compilation
 

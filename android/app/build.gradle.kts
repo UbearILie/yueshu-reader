@@ -15,8 +15,8 @@ android {
         applicationId = "com.latiao.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "3.0.1"
+        versionCode = 30
+        versionName = "3.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

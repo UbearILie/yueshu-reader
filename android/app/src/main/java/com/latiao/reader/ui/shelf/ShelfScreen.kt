@@ -4,7 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,9 +62,12 @@ import com.latiao.reader.model.Book
 import com.latiao.reader.ui.common.BookCover
 import com.latiao.reader.ui.common.CollectionEditDialog
 import com.latiao.reader.ui.common.CollectionSwatch
+import com.latiao.reader.ui.common.FlipTile
+import com.latiao.reader.ui.common.tileOutline
+import com.latiao.reader.ui.common.tileScrim
 import com.latiao.reader.ui.theme.LocalMetroColors
-import com.latiao.reader.ui.theme.MetroChip
-import com.latiao.reader.ui.theme.MetroPageHeader
+import com.latiao.reader.ui.theme.MetroPalette
+import com.latiao.reader.ui.theme.MetroPivotHeader
 import com.latiao.reader.ui.theme.MetroSquareButton
 import com.latiao.reader.ui.theme.PressButton
 import com.latiao.reader.ui.theme.PressIconButton
@@ -73,10 +77,12 @@ import com.latiao.reader.ui.theme.bouncyClickable
 import com.latiao.reader.ui.theme.bouncyCombinedClickable
 
 /**
- * 书架（v3.0.0）：
- * - 书库收进书架：页眉右上角「书库」磁贴进入（次级页面），底栏只保留 书架 / RSS / 设置；
- * - 顶部书单条：全部藏书 + 书单（与 RSS 分类共用合集模型：封面 / 简介 / 色块 / 排序 / 一书本多书单）；
- * - 长按书可「加入书单…」或「移出书架」。
+ * 书架（v3.2 · Windows 10 Mobile 动态磁贴）：
+ * - 顶部 Pivot 大字「书架 / 订阅」，点灰色「订阅」切到 RSS；
+ * - 继续阅读大磁贴：封面 → 进度 → 继续 三面 Flip；
+ * - 我的书单：封面 2×2 拼贴磁贴，翻面为数量 / 简介；
+ * - 全部藏书：封面满铺的方形磁贴，读过的书翻面显示已读百分比；
+ * - 长按书可「加入书单…」或「移出书架」；长按书单磁贴打开编辑 / 排序 / 删除。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -85,13 +91,16 @@ fun ShelfScreen(
     onOpenBook: (Book) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenBadges: () -> Unit = {},
-    onOpenDiscover: () -> Unit = {}
+    onOpenDiscover: () -> Unit = {},
+    onOpenRss: () -> Unit = {}
 ) {
     val books by vm.books.collectAsState()
     val visibleBooks by vm.visibleBooks.collectAsState()
     val booklists by vm.booklists.collectAsState()
-    val collectionsState by vm.collectionsState.collectAsState() // 订阅归属变化，触发重组
+    val collectionsState by vm.collectionsState.collectAsState()
     val selectedBooklistId by vm.selectedBooklist.collectAsState()
+    val prefs by vm.prefs.collectAsState()
+    val liveTiles = prefs.liveTiles
     val c = LocalMetroColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
@@ -112,11 +121,19 @@ fun ShelfScreen(
             vm.consumeToast()
         }
     }
-    // 书单被删 / 失效时自动回到全部藏书
     LaunchedEffect(booklists, selectedBooklistId) { vm.ensureSelectionValid() }
 
     val lastRead = books.maxByOrNull { it.lastReadAt }?.takeIf { it.lastReadAt > 0 }
     val selectedBooklist = booklists.firstOrNull { it.id == selectedBooklistId }
+    val booksByList: Map<String, List<Book>> = remember(books, collectionsState) {
+        val map = LinkedHashMap<String, MutableList<Book>>()
+        books.forEach { b ->
+            (collectionsState.bookLinks[b.id.toString()] ?: emptyList()).forEach { cid ->
+                map.getOrPut(cid) { mutableListOf() }.add(b)
+            }
+        }
+        map
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -128,169 +145,134 @@ fun ShelfScreen(
                 .padding(padding)
                 .background(c.background)
         ) {
-            MetroPageHeader(
+            MetroPivotHeader(
                 title = "书架",
+                nextTitle = "订阅",
+                onNext = onOpenRss,
                 trailing = {
                     MetroSquareButton(
                         icon = Icons.Default.LibraryBooks,
                         contentDescription = "逛书库",
-                        onClick = onOpenDiscover
+                        onClick = onOpenDiscover,
+                        size = 36.dp
                     )
                     Spacer(Modifier.width(2.dp))
                     MetroSquareButton(
                         icon = Icons.Default.Add,
                         contentDescription = "导入图书",
-                        onClick = { launcher.launch(arrayOf("*/*")) }
+                        onClick = { launcher.launch(arrayOf("*/*")) },
+                        size = 36.dp
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    MetroSquareButton(
+                        icon = Icons.Default.Star,
+                        contentDescription = "我的勋章",
+                        onClick = onOpenBadges,
+                        size = 36.dp
                     )
                 }
             )
 
-            // 书单条（全部藏书 + 各书单 + 新建）
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                MetroChip("全部藏书", selectedBooklistId == null) {
-                    vm.selectBooklist(null)
+                if (vm.importState.running) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "正在导入 ${vm.importState.done}/${vm.importState.total} …",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.accent,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
                 }
-                booklists.forEach { bl ->
-                    BooklistChip(
+
+                // 继续阅读：WP10 大磁贴（仅全部藏书显示）
+                if (lastRead != null && !vm.importState.running && selectedBooklistId == null) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "continue-tile") {
+                        ContinueTile(
+                            book = lastRead,
+                            live = liveTiles,
+                            onClick = { onOpenBook(lastRead) }
+                        )
+                    }
+                }
+
+                // 我的书单
+                item(span = { GridItemSpan(maxLineSpan) }, key = "booklist-head") {
+                    SectionHead("我的书单") {
+                        Text("${booklists.size} 个", color = c.muted, fontSize = 12.sp)
+                    }
+                }
+                items(booklists, key = { "bl-${it.id}" }) { bl ->
+                    val selected = selectedBooklistId == bl.id
+                    BooklistTile(
                         item = bl,
-                        selected = selectedBooklistId == bl.id,
-                        onClick = { vm.selectBooklist(if (selectedBooklistId == bl.id) null else bl.id) },
+                        books = booksByList[bl.id].orEmpty(),
+                        selected = selected,
+                        live = liveTiles,
+                        onClick = { vm.selectBooklist(if (selected) null else bl.id) },
                         onEdit = { editBooklist = bl },
                         onMoveUp = { vm.moveBooklist(bl.id, -1) },
                         onMoveDown = { vm.moveBooklist(bl.id, 1) },
                         onDelete = { deleteBooklist = bl }
                     )
                 }
-                MetroChip("＋ 书单", false) { showNewBooklist = true }
-            }
+                item(key = "new-booklist") {
+                    NewBooklistTile { showNewBooklist = true }
+                }
 
-            // 选中书单时显示封面 / 简介 / 编辑入口
-            if (selectedBooklist != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(c.surfaceAlt)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CollectionSwatch(selectedBooklist, 40.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(selectedBooklist.name, style = MaterialTheme.typography.titleSmall, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            selectedBooklist.note.ifBlank { "还没有简介" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                // 选中书单时的信息条
+                if (selectedBooklist != null) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "selected-booklist") {
+                        SelectedBooklistBar(
+                            item = selectedBooklist,
+                            onEdit = { editBooklist = selectedBooklist },
+                            onClear = { vm.selectBooklist(null) }
                         )
                     }
-                    PressTextButton(onClick = { editBooklist = selectedBooklist }) { Text("编辑资料") }
                 }
-            }
 
-            if (visibleBooks.isEmpty() && !vm.importState.running) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 24.dp)) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = c.muted
-                        )
-                        Spacer(Modifier.height(12.dp))
+                item(span = { GridItemSpan(maxLineSpan) }, key = "books-head") {
+                    SectionHead(if (selectedBooklist != null) "书单里的书" else "全部藏书") {
                         if (selectedBooklist != null) {
-                            Text("「${selectedBooklist.name}」里还没有书", style = MaterialTheme.typography.titleMedium, color = c.text)
-                            Spacer(Modifier.height(4.dp))
                             Text(
-                                "在书架里长按任意一本书 →「加入书单…」，一本书可以同时放进多个书单",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted
+                                "全部藏书 ›",
+                                color = c.accent,
+                                fontSize = 13.sp,
+                                modifier = Modifier
+                                    .bouncyClickable { vm.selectBooklist(null) }
+                                    .padding(4.dp)
                             )
                         } else {
-                            Text("书架还空着", style = MaterialTheme.typography.titleMedium, color = c.text)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "点右上角 ＋ 导入 EPUB / PDF / TXT / MD，或去书库找书",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                PressButton(onClick = { launcher.launch(arrayOf("*/*")) }) { Text("导入图书") }
-                                PressOutlinedButton(onClick = onOpenDiscover) { Text("逛书库") }
-                                PressOutlinedButton(onClick = onOpenSettings) { Text("设置") }
-                            }
+                            Text("${visibleBooks.size} 本 · 最近阅读优先", color = c.muted, fontSize = 12.sp)
                         }
                     }
                 }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    if (vm.importState.running) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Text(
-                                "正在导入 ${vm.importState.done}/${vm.importState.total} …",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.accent,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
-                            )
-                        }
+
+                if (visibleBooks.isEmpty() && !vm.importState.running) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                        EmptyShelf(
+                            selectedBooklist = selectedBooklist,
+                            onImport = { launcher.launch(arrayOf("*/*")) },
+                            onOpenDiscover = onOpenDiscover,
+                            onOpenSettings = onOpenSettings
+                        )
                     }
-                    items(visibleBooks, key = { it.id }) { book ->
-                        MetroBookCard(
+                } else {
+                    items(visibleBooks, key = { "book-${it.id}" }) { book ->
+                        BookTile(
                             book = book,
+                            live = liveTiles,
                             onClick = { onOpenBook(book) },
                             onLongClick = { actionBook = book }
                         )
                     }
                 }
-            }
-
-            // 勋章入口
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(c.surface)
-                    .bouncyClickable(onClick = onOpenBadges)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier.size(28.dp).background(c.accent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.Star, contentDescription = null,
-                        tint = c.onAccent, modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("我的勋章", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("阅读里程都记在这儿", color = c.muted, fontSize = 11.sp)
-                }
-                Text("›", color = c.muted, fontSize = 22.sp)
-            }
-            Spacer(Modifier.height(8.dp))
-
-            // 继续阅读（只在「全部藏书」显示；书单视图下避免跨书单误导）
-            if (lastRead != null && !vm.importState.running && selectedBooklistId == null) {
-                MetroContinueCard(book = lastRead, onContinue = { onOpenBook(lastRead) })
             }
         }
     }
@@ -383,11 +365,152 @@ fun ShelfScreen(
     }
 }
 
-/** 书单 chip：点击选中；长按或右侧 ⋯ 打开编辑 / 排序 / 删除菜单 */
+/* ============================================================ 磁贴组件 */
+
 @Composable
-private fun BooklistChip(
+private fun SectionHead(title: String, trailing: @Composable () -> Unit = {}) {
+    val c = LocalMetroColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Text(
+            title,
+            color = c.text,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Light,
+            modifier = Modifier.weight(1f)
+        )
+        trailing()
+    }
+}
+
+/** 继续阅读：封面 → 阅读进度 → 继续 三面 Flip */
+@Composable
+private fun ContinueTile(book: Book, live: Boolean, onClick: () -> Unit) {
+    val c = LocalMetroColors.current
+    val ratio = book.ratio.coerceIn(0f, 1f)
+    FlipTile(
+        pages = 3,
+        key = book.id to book.lastReadAt,
+        enabled = live,
+        intervalMs = 8000L,
+        startDelayMs = 2500L,
+        modifier = Modifier.fillMaxWidth().height(206.dp),
+        onClick = { onClick() }
+    ) { page ->
+        when (page) {
+            0 -> Box(Modifier.fillMaxSize()) {
+                BookCover(
+                    title = book.title,
+                    coverPath = book.coverPath,
+                    type = book.type,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(Modifier.fillMaxSize().background(tileScrim()))
+                Text(
+                    "继续阅读",
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
+                )
+                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Text(
+                        book.title,
+                        color = Color.White,
+                        fontSize = 30.sp,
+                        lineHeight = 34.sp,
+                        fontWeight = FontWeight.Light,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "${book.author.ifBlank { "未知作者" }} · 已读 ${(ratio * 100).toInt()}%",
+                        color = Color.White.copy(alpha = 0.84f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x55FFFFFF))) {
+                        Box(Modifier.fillMaxWidth(ratio).fillMaxHeight().background(Color.White))
+                    }
+                }
+            }
+            1 -> Box(Modifier.fillMaxSize().background(c.accent).padding(16.dp)) {
+                Text(
+                    "阅读进度",
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.align(Alignment.TopStart)
+                )
+                Text(
+                    "${(ratio * 100).toInt()}%",
+                    color = Color.White,
+                    fontSize = 68.sp,
+                    lineHeight = 72.sp,
+                    fontWeight = FontWeight.Light,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+                    Text(
+                        book.title,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Light,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x55FFFFFF))) {
+                        Box(Modifier.fillMaxWidth(ratio).fillMaxHeight().background(Color.White))
+                    }
+                }
+            }
+            else -> Box(Modifier.fillMaxSize().background(Color(0xFF1B1B1B)).padding(16.dp)) {
+                Text(
+                    "继续阅读",
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.align(Alignment.TopStart)
+                )
+                Text(
+                    "《${book.title}》",
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    lineHeight = 34.sp,
+                    fontWeight = FontWeight.Light,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+                Text(
+                    "点一下，回到上次读到的位置",
+                    color = Color.White.copy(alpha = 0.68f),
+                    fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.BottomStart)
+                )
+            }
+        }
+    }
+}
+
+/** 书单磁贴：2×2 封面拼贴 ↔ 数量 / 简介 */
+@Composable
+private fun BooklistTile(
     item: CollectionItem,
+    books: List<Book>,
     selected: Boolean,
+    live: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onMoveUp: () -> Unit,
@@ -395,36 +518,99 @@ private fun BooklistChip(
     onDelete: () -> Unit
 ) {
     val c = LocalMetroColors.current
+    val color = MetroPalette.parseHex(item.color)
     var menu by remember(item.id) { mutableStateOf(false) }
-    Box {
-        Row(
+    Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).tileOutline(selected, c.text)) {
+        FlipTile(
+            pages = 2,
+            key = item.id,
+            enabled = live,
+            intervalMs = 9000L,
+            startDelayMs = 3600L,
+            modifier = Modifier.fillMaxSize(),
+            onClick = { onClick() },
+            onLongClick = { menu = true }
+        ) { page ->
+            if (page == 0) {
+                Box(Modifier.fillMaxSize().background(color)) {
+                    if (books.isNotEmpty()) {
+                        Column(Modifier.fillMaxSize()) {
+                            Row(Modifier.fillMaxWidth().weight(1f)) {
+                                MosaicCell(books.getOrNull(0), Modifier.weight(1f).fillMaxHeight())
+                                MosaicCell(books.getOrNull(1), Modifier.weight(1f).fillMaxHeight())
+                            }
+                            Row(Modifier.fillMaxWidth().weight(1f)) {
+                                MosaicCell(books.getOrNull(2), Modifier.weight(1f).fillMaxHeight())
+                                MosaicCell(books.getOrNull(3), Modifier.weight(1f).fillMaxHeight())
+                            }
+                        }
+                        Box(Modifier.fillMaxSize().background(tileScrim()))
+                    }
+                    Text(
+                        "书单",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 11.sp,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+                    )
+                    Text(
+                        "${item.name} · ${books.size} 本",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Light,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)
+                    )
+                }
+            } else {
+                Box(Modifier.fillMaxSize().background(color).padding(12.dp)) {
+                    Text(
+                        "书单",
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 11.sp,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.align(Alignment.TopStart)
+                    )
+                    Text(
+                        "${books.size}",
+                        color = Color.White,
+                        fontSize = 46.sp,
+                        lineHeight = 50.sp,
+                        fontWeight = FontWeight.Light,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    )
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+                        Text(
+                            item.name,
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Light,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            item.note.ifBlank { "点开查看这个书单" },
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        // 右上角 ⋯：不抢磁贴主体，长按也可以打开
+        Box(
             modifier = Modifier
-                .background(if (selected) c.accent else c.surfaceAlt),
-            verticalAlignment = Alignment.CenterVertically
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .size(30.dp)
+                .background(Color(0x55000000))
+                .clickable { menu = true },
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier
-                    .bouncyCombinedClickable(onClick = onClick, onLongClick = { menu = true })
-                    .padding(start = 8.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CollectionSwatch(item, 18.dp)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    item.name,
-                    color = if (selected) c.onAccent else c.text,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1
-                )
-            }
-            PressIconButton(onClick = { menu = true }, modifier = Modifier.size(30.dp)) {
-                Icon(
-                    Icons.Default.MoreVert,
-                    contentDescription = "书单操作",
-                    tint = if (selected) c.onAccent else c.muted,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            Icon(Icons.Default.MoreVert, contentDescription = "书单操作", tint = Color.White, modifier = Modifier.size(16.dp))
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("编辑资料（封面 / 简介 / 色块）") }, onClick = { menu = false; onEdit() })
@@ -434,6 +620,200 @@ private fun BooklistChip(
                 text = { Text("删除书单", color = MaterialTheme.colorScheme.error) },
                 onClick = { menu = false; onDelete() }
             )
+        }
+    }
+}
+
+@Composable
+private fun MosaicCell(book: Book?, modifier: Modifier = Modifier) {
+    Box(modifier.background(Color(0xFF1F1F1F))) {
+        if (book != null) {
+            BookCover(
+                title = book.title,
+                coverPath = book.coverPath,
+                type = book.type,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun NewBooklistTile(onClick: () -> Unit) {
+    val c = LocalMetroColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .background(c.surfaceAlt)
+            .bouncyClickable(onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Icon(Icons.Default.Add, contentDescription = null, tint = c.accent, modifier = Modifier.size(30.dp))
+        Text("新建书单", color = c.accent, fontSize = 17.sp, fontWeight = FontWeight.Light)
+    }
+}
+
+@Composable
+private fun SelectedBooklistBar(item: CollectionItem, onEdit: () -> Unit, onClear: () -> Unit) {
+    val c = LocalMetroColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(c.surfaceAlt)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CollectionSwatch(item, 34.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.name, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                item.note.ifBlank { "还没有简介" },
+                color = c.muted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        PressTextButton(onClick = onEdit) { Text("编辑资料") }
+        PressTextButton(onClick = onClear) { Text("收起", color = c.muted) }
+    }
+}
+
+@Composable
+private fun EmptyShelf(
+    selectedBooklist: CollectionItem?,
+    onImport: () -> Unit,
+    onOpenDiscover: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val c = LocalMetroColors.current
+    Box(
+        modifier = Modifier.fillMaxWidth().height(260.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 16.dp)) {
+            Icon(
+                Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                modifier = Modifier.size(56.dp),
+                tint = c.muted
+            )
+            Spacer(Modifier.height(12.dp))
+            if (selectedBooklist != null) {
+                Text("「${selectedBooklist.name}」里还没有书", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "长按任意一本书 →「加入书单…」，一本书可以同时放进多个书单",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.muted
+                )
+            } else {
+                Text("书架还空着", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Spacer(Modifier.height(4.dp))
+                Text("点右上角 ＋ 导入 EPUB / PDF / TXT / MD，或去书库找书", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    PressButton(onClick = onImport) { Text("导入图书") }
+                    PressOutlinedButton(onClick = onOpenDiscover) { Text("逛书库") }
+                    PressOutlinedButton(onClick = onOpenSettings) { Text("设置") }
+                }
+            }
+        }
+    }
+}
+
+/** 藏书磁贴：封面满铺；读过的书第二面翻到进度 */
+@Composable
+private fun BookTile(book: Book, live: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val c = LocalMetroColors.current
+    val ratio = book.ratio.coerceIn(0f, 1f)
+    val pages = if (ratio > 0f) 2 else 1
+    FlipTile(
+        pages = pages,
+        key = book.id to ratio,
+        enabled = live,
+        intervalMs = 11000L,
+        startDelayMs = 4800L + (book.id % 4) * 900L,
+        modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(c.surfaceAlt),
+        onClick = { onClick() },
+        onLongClick = { onLongClick() }
+    ) { page ->
+        if (page == 0) {
+            Box(Modifier.fillMaxSize()) {
+                BookCover(
+                    title = book.title,
+                    coverPath = book.coverPath,
+                    type = book.type,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(Modifier.fillMaxSize().background(tileScrim()))
+                Text(
+                    book.type.name,
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 10.sp,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+                )
+                Column(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
+                    Text(
+                        book.title,
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Light,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (ratio > 0f) "已读 ${(ratio * 100).toInt()}%" else "未开始",
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 10.sp
+                    )
+                }
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(Color(0x55FFFFFF))) {
+                    Box(Modifier.fillMaxWidth(ratio).fillMaxHeight().background(Color.White))
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxSize().background(c.accent).padding(12.dp)) {
+                Text(
+                    "阅读进度",
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 10.sp,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.align(Alignment.TopStart)
+                )
+                Text(
+                    "${(ratio * 100).toInt()}%",
+                    color = Color.White,
+                    fontSize = 52.sp,
+                    lineHeight = 56.sp,
+                    fontWeight = FontWeight.Light,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+                    Text(
+                        book.title,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Light,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        book.author.ifBlank { "未知作者" },
+                        color = Color.White.copy(alpha = 0.82f),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -507,117 +887,4 @@ private fun BooklistPickDialog(
         },
         confirmButton = { PressTextButton(onClick = onDismiss) { Text("完成") } }
     )
-}
-
-/** 贴底的「继续阅读」磁贴 */
-@Composable
-private fun MetroContinueCard(book: Book, onContinue: () -> Unit) {
-    val c = LocalMetroColors.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(c.surfaceAlt)
-                .bouncyClickable(onClick = onContinue)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BookCover(
-                title = book.title,
-                coverPath = book.coverPath,
-                type = book.type,
-                modifier = Modifier
-                    .width(44.dp)
-                    .aspectRatio(0.68f)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "继续阅读   ·   已读 ${(book.ratio * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.accent,
-                    letterSpacing = 1.sp
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    book.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(7.dp))
-                Box(Modifier.fillMaxWidth().height(3.dp).background(c.divider)) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(book.ratio.coerceIn(0f, 1f))
-                            .height(3.dp)
-                            .background(c.accent)
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            MetroSquareButton(
-                icon = Icons.Default.PlayArrow,
-                contentDescription = "继续阅读",
-                onClick = onContinue,
-                active = true,
-                size = 42.dp
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun MetroBookCard(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val c = LocalMetroColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(c.surfaceAlt)
-            .bouncyCombinedClickable(onClick = onClick, onLongClick = onLongClick)
-    ) {
-        Box(modifier = Modifier.aspectRatio(0.68f)) {
-            BookCover(
-                title = book.title,
-                coverPath = book.coverPath,
-                type = book.type,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .background(c.accent)
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    book.type.name,
-                    color = c.onAccent,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.sp
-                )
-            }
-        }
-        Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)) {
-            Text(
-                book.title,
-                style = MaterialTheme.typography.labelLarge,
-                color = c.text,
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.fillMaxWidth().height(3.dp).background(c.divider)) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(book.ratio.coerceIn(0f, 1f))
-                        .height(3.dp)
-                        .background(c.accent)
-                )
-            }
-        }
-    }
 }

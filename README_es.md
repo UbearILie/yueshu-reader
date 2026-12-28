@@ -13,9 +13,9 @@ Un lector multipformato que prioriza el uso local, implementado de forma indepen
 
 | Plataforma | Stack | Directorio | Versión |
 | --- | --- | --- | --- |
-| Android | Kotlin + Jetpack Compose + Room | `android/` | v3.0.1 |
-| Windows de escritorio (64 bits) | Electron + JS nativo | `desktop/` | v3.0.0 |
-| Windows de escritorio (32 bits) | Igual, instalador aparte | `desktop/` | v3.0.0 (32 bits) |
+| Android | Kotlin + Jetpack Compose + Room | `android/` | v3.2.0 |
+| Windows de escritorio (64 bits) | Electron + JS nativo | `desktop/` | v3.2.0 |
+| Windows de escritorio (32 bits) | Igual, instalador aparte | `desktop/` | v3.2.0 (32 bits) |
 | Web portátil | Igual, rama aparte | `web/` | v1.9.4 (ya no se desarrolla) |
 
 Las dos versiones de escritorio comparten el mismo código y tienen las mismas funciones; solo difieren en la arquitectura de ejecución. Usan **AppIds y directorios de instalación independientes, así que pueden instalarse y actualizarse en paralelo**.
@@ -26,9 +26,9 @@ Compatible con EPUB (analizador propio), PDF, TXT, MD; estantería / listas de l
 
 Los instaladores están en la página de [Releases](https://github.com/UbearILie/yueshu-reader/releases):
 
-- `YueShuReader-Desktop-v3.0.0-Setup.exe`: instalador de Windows (64 bits, recomendado)
-- `YueShuReader-Desktop-v3.0.0-Setup-x86.exe`: instalador de Windows (32 bits, para sistemas de 32 bits o equipos antiguos; convive con la versión de 64 bits)
-- `YueShuReader-Android-v3.0.1.apk`: instalador de Android
+- `YueShuReader-Desktop-v3.2.0-Setup.exe`: instalador de Windows (64 bits, recomendado)
+- `YueShuReader-Desktop-v3.2.0-Setup-x86.exe`: instalador de Windows (32 bits, para sistemas de 32 bits o equipos antiguos; convive con la versión de 64 bits)
+- `YueShuReader-Android-v3.2.0.apk`: instalador de Android
 - `YueShuReader-Web-v1.9.4-portable.zip`: versión web portátil (ya no se desarrolla), descomprime y abre con Chrome / Edge
 
 > Las dos versiones de escritorio se instalan en directorios distintos («YueShu Reader» y «YueShu Reader 32位»), no se sobrescriben y mantienen datos separados. Si no sabes la arquitectura de tu sistema, instala la de 32 bits: también funciona en Windows de 64 bits.
@@ -41,7 +41,7 @@ desktop/   Proceso principal de Electron + capa de renderizado (src/ con index.h
 web/       Renderizado portátil y script de arranque, con su CSP y lógica de inyección propias
 ```
 
-Las tres plataformas comparten el enfoque de análisis y se reconstruyen por plataforma. Android y escritorio usan el estilo Metro de Windows Phone 8 (bloques planos, esquinas rectas, sin sombras, paleta de 20 colores de acento); Android con barra inferior y el escritorio con barra lateral de texto + paleta de comandos + lectura enfocada.
+Las tres plataformas comparten el enfoque de análisis y se reconstruyen por plataforma. Android y escritorio usan el estilo Metro de Windows Phone 8/10: títulos Pivot grandes (Estantería / Suscripciones / Ajustes), mosaicos dinámicos con portada e imagen de titulares (Flip / Cycle, se puede activar o desactivar), esquinas rectas, sin sombras y un único color de acento de la paleta WP de 20 colores; el escritorio añade paleta de comandos y lectura enfocada.
 
 ## Compilación
 

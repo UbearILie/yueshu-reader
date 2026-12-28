@@ -28,6 +28,7 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
 <link data-page-node-id="sEV77HkNomLZIjxBxYIiE6" href="res/style.css" rel="stylesheet">
 <link href="res/theme-v2.css" rel="stylesheet">
 <link href="res/theme-v3.css" rel="stylesheet">
+<link href="res/theme-v4.css" rel="stylesheet">
 </head>
 <body data-page-node-id="gURn42dZj0HUQtjOzMFyvP">
 
@@ -86,12 +87,12 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
     <img class="brand-mark" src="res/icon.png" alt="阅书 Reader"><span class="brand-name">阅书 Reader</span>
   </div>
   <nav data-page-node-id="cXrYewsC5vlfFfwRHoSZPh" class="topnav">
-    <button data-page-node-id="2Qoh8KkWUPPwsT6fJuyXOJ" class="nav-item active" data-view="shelf" id="navShelf" title="书架 (Ctrl+1)"><svg class="ico"><use href="#i-shelf"/></svg><span class="lbl">书架</span></button>
-    <button class="nav-item" data-view="rss" id="navRss" title="RSS 订阅 (Ctrl+2)"><svg class="ico"><use href="#i-rss"/></svg><span class="lbl">RSS</span></button>
+    <button data-page-node-id="2Qoh8KkWUPPwsT6fJuyXOJ" class="nav-item pivot-tab active" data-view="shelf" id="navShelf" title="书架 (Ctrl+1)">书架</button>
+    <button class="nav-item pivot-tab" data-view="rss" id="navRss" title="订阅 (Ctrl+2)">订阅</button>
+    <button class="pivot-tab" id="btnSettings" title="设置 (Ctrl+,)">设置</button>
   </nav>
   <div class="top-right">
     <button class="tb" id="btnCommand" title="命令面板 (Ctrl+K)"><svg class="ico"><use href="#i-command"/></svg><span class="lbl">命令面板</span></button>
-    <button data-page-node-id="HJaPxh4VtWSirOdm3gMU21" class="tb" id="btnSettings" title="设置 (Ctrl+,)"><svg class="ico"><use href="#i-settings"/></svg><span class="lbl">设置</span></button>
     <button data-page-node-id="Fw80p35dlID6iBD6kly76k" class="tb" id="btnHelp" title="快捷键 (F1)"><svg class="ico"><use href="#i-help"/></svg><span class="lbl">帮助</span></button>
   </div>
 </header>
@@ -111,11 +112,12 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
       <button class="btn" id="btnBadges" title="我的勋章"><svg class="ico sm"><use href="#i-book"/></svg><span class="lbl">我的勋章</span></button>
     </div>
   </div>
-  <!-- 书单（与 RSS 分类共用合集模型）：全部藏书 + 自定义书单 + 新建 -->
-  <div class="shelf-collections" id="shelfCollections"></div>
+  <!-- 首屏：左侧继续阅读大磁贴，右侧书单磁贴（与 RSS 分类共用合集模型） -->
+  <div class="shelf-top" id="shelfTop">
+    <div class="continue-card" id="continueCard" hidden></div>
+    <div class="shelf-collections" id="shelfCollections"></div>
+  </div>
   <div class="shelf-collection-info" id="shelfCollectionInfo" hidden></div>
-  <!-- 继续阅读：首屏第一对象，点击直接回到上次的句子 -->
-  <div class="continue-card" id="continueCard" hidden></div>
   <div class="shelf-section-label" id="shelfSectionLabel">全部藏书</div>
   <div data-page-node-id="3JDvhGcOmC82r9XC6JImXV" class="drop-hint" id="shelfDropHint">松开鼠标，把书加入书架</div>
   <div data-page-node-id="Apj6Anej2ATkA6cMLYaZWE" class="shelf-grid" id="shelfGrid"></div>
@@ -241,6 +243,7 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
 <main class="view" id="view-rss">
   <div class="rss-layout" id="rssLayout">
     <aside class="rss-sidebar" id="rssSidebar">
+      <div class="rss-drawer-head"><strong>订阅与分类管理</strong><button class="tb" id="btnRssManageClose" type="button">完成</button></div>
       <div class="side-head"><strong>分类</strong><button class="tb text-add" id="btnRssAddCategory" title="新建分类"><svg class="ico sm"><use href="#i-plus"/></svg><span class="lbl">新建分类</span></button></div>
       <div class="rss-cat-list" id="rssCategoryList"></div>
       <div class="side-head rss-side-sep"><strong>订阅源</strong><button class="tb text-add" id="btnRssAddFeed" title="添加订阅源"><svg class="ico sm"><use href="#i-plus"/></svg><span class="lbl">添加订阅源</span></button></div>
@@ -251,6 +254,7 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
       <div class="rss-toolbar">
         <button class="tb" id="btnRssBack" hidden><svg class="ico sm"><use href="#i-back"/></svg><span class="lbl">返回</span></button>
         <div class="rss-title-wrap"><span class="reader-book-title" id="rssTitle">RSS 订阅</span><span class="rss-subtitle" id="rssSubtitle"></span></div>
+        <button class="tb" id="btnRssManage" title="管理分类与订阅源"><svg class="ico sm"><use href="#i-settings"/></svg><span class="lbl">管理</span></button>
         <span class="grow"></span>
         <span class="rss-tools" id="rssArticleTools" hidden>
           <button class="tb" id="btnRssReadAloud" title="语音朗读本篇 (Ctrl+R)"><svg class="ico sm"><use href="#i-volume"/></svg><span class="lbl">朗读</span></button>
@@ -274,7 +278,28 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
       </div>
     </section>
   </div>
+  <div class="rss-manage-backdrop" id="rssManageBackdrop" hidden></div>
 </main>
+
+<!-- ===================== Windows 10 风格底部 App Bar ===================== -->
+<footer id="appbar" aria-label="操作栏">
+  <div class="ab-group ab-shelf">
+    <button class="ab-btn" id="abDiscover" type="button" title="书库"><svg class="ico sm"><use href="#i-discover"/></svg><span>书库</span></button>
+    <button class="ab-btn" id="abImport" type="button" title="导入本地书籍"><svg class="ico sm"><use href="#i-import"/></svg><span>导入</span></button>
+    <button class="ab-btn" id="abBadges" type="button" title="我的勋章"><svg class="ico sm"><use href="#i-book"/></svg><span>勋章</span></button>
+    <button class="ab-btn" id="abSearch" type="button" title="搜索 / 命令面板"><svg class="ico sm"><use href="#i-search"/></svg><span>搜索</span></button>
+  </div>
+  <div class="ab-group ab-rss">
+    <button class="ab-btn" id="abRssRefresh" type="button" title="刷新全部订阅"><svg class="ico sm"><use href="#i-refresh"/></svg><span>刷新</span></button>
+    <button class="ab-btn" id="abRssAdd" type="button" title="添加订阅源"><svg class="ico sm"><use href="#i-plus"/></svg><span>添加</span></button>
+    <button class="ab-btn" id="abRssManage" type="button" title="管理分类与订阅源"><svg class="ico sm"><use href="#i-settings"/></svg><span>分类</span></button>
+    <button class="ab-btn" id="abRssTranslate" type="button" title="翻译当前文章"><svg class="ico sm"><use href="#i-translate"/></svg><span>翻译</span></button>
+  </div>
+  <div class="ab-right">
+    <span class="ab-status" id="abStatus">Windows Phone 动态磁贴</span>
+    <button class="ab-btn" id="abMore" type="button" title="命令面板"><svg class="ico sm"><use href="#i-command"/></svg><span>更多</span></button>
+  </div>
+</footer>
 
 <!--pnid:HRB3G8RjTrxCikPgZJZiLs--><!-- ===================== 对话框 ===================== -->
 <div data-page-node-id="YKjZIb53XnmU95K3apI1J9" class="modal-mask" hidden id="modalMask"></div>
@@ -316,9 +341,11 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
         </div>
       </div>
       <div class="setting-row"><label>启动行为</label><label class="switch"><input id="setAutoOpen" type="checkbox"><span>打开时自动回到上次阅读</span></label></div>
+      <div class="setting-row"><label>动态磁贴</label><label class="switch"><input id="setLiveTiles" type="checkbox"><span>封面 / 头条磁贴自动翻面与轮播（悬停暂停）</span></label></div>
+      <p class="hint-text">像 Windows 10 Mobile 一样：书封磁贴会翻面展示阅读进度与摘录，订阅头条和订阅源磁贴会轮播最新文章；鼠标悬停或键盘聚焦时单块暂停。系统开启「减少动态效果」时自动静止。</p>
       <div class="setting-sep">主题色</div>
       <div class="setting-row"><label>强调色</label><div class="accent-palette" id="setAccent"></div></div>
-      <p class="hint-text">Windows Phone 8 标准 20 色。强调色用于导航选中、按钮、分类色块与重点文字；浅色为白底黑字，深色为纯黑底白字。</p>
+      <p class="hint-text">Windows Phone 标准 20 色。强调色用于磁贴、选中态、按钮与重点文字；浅色为白底黑字，深色为纯黑底白字。</p>
       <div class="setting-sep" id="sepDesktop">开机启动与托盘（仅 Windows 桌面版）</div>
       <div class="setting-row" id="rowAutostart"><label>开机自动启动</label><label class="switch"><input id="setAutostart" type="checkbox"><span>登录 Windows 后自动在后台启动</span></label></div>
       <div class="setting-row" id="rowMinimizeTray"><label>关闭窗口时驻留托盘</label><label class="switch"><input id="setMinimizeTray" type="checkbox"><span>点 × 隐藏到托盘，不退出应用</span></label></div>

@@ -85,7 +85,10 @@ data class ReaderPrefs(
 
     // ---- 界面主题（v3）----
     /** Windows Phone 8 标准 20 色强调色（#RRGGBB） */
-    val accent: String = "#0050EF"
+    val accent: String = "#0050EF",
+
+    /** WP10 动态磁贴：封面 / 头条磁贴自动翻面与轮播 */
+    val liveTiles: Boolean = true
 ) {
     fun toTranslateConfig() = TranslateConfig(
         enabled = translateEnabled,
@@ -129,6 +132,7 @@ class ReaderSettings(private val context: Context) {
         val RSS_AUTO_LAST_AT = longPreferencesKey("rss_auto_last_at")
         val MOTIVATION_ENABLED = booleanPreferencesKey("motivation_enabled")
         val ACCENT = stringPreferencesKey("accent_color")
+        val LIVE_TILES = booleanPreferencesKey("live_tiles")
     }
 
     val prefs: Flow<ReaderPrefs> = context.settingsDataStore.data.map { p ->
@@ -160,7 +164,8 @@ class ReaderSettings(private val context: Context) {
             rssRefreshTimes = p[Keys.RSS_REFRESH_TIMES] ?: "08:00,20:00",
             rssAutoLastAt = p[Keys.RSS_AUTO_LAST_AT] ?: 0L,
             motivationEnabled = p[Keys.MOTIVATION_ENABLED] ?: true,
-            accent = p[Keys.ACCENT] ?: "#0050EF"
+            accent = p[Keys.ACCENT] ?: "#0050EF",
+            liveTiles = p[Keys.LIVE_TILES] ?: true
         )
     }
 
@@ -199,6 +204,7 @@ class ReaderSettings(private val context: Context) {
     suspend fun setMotivationEnabled(v: Boolean) = edit { it[Keys.MOTIVATION_ENABLED] = v }
 
     suspend fun setAccent(hex: String) = edit { it[Keys.ACCENT] = hex }
+    suspend fun setLiveTiles(v: Boolean) = edit { it[Keys.LIVE_TILES] = v }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
         context.settingsDataStore.edit { block(it) }

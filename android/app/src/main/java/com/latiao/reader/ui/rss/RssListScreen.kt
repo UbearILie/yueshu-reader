@@ -20,9 +20,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -70,11 +71,14 @@ import com.latiao.reader.data.rss.RssArticle
 import com.latiao.reader.data.rss.RssFeed
 import com.latiao.reader.ui.common.CollectionEditDialog
 import com.latiao.reader.ui.common.CollectionSwatch
+import com.latiao.reader.ui.common.FlipTile
 import com.latiao.reader.ui.common.RemoteImage
+import com.latiao.reader.ui.common.tileScrim
 import com.latiao.reader.ui.theme.LocalMetroColors
 import com.latiao.reader.ui.theme.MetroChip
 import com.latiao.reader.ui.theme.MetroPageHeader
 import com.latiao.reader.ui.theme.MetroPalette
+import com.latiao.reader.ui.theme.MetroPivotHeader
 import com.latiao.reader.ui.theme.MetroSquareButton
 import com.latiao.reader.ui.theme.PressIconButton
 import com.latiao.reader.ui.theme.PressTextButton
@@ -85,7 +89,8 @@ import java.util.Locale
 @Composable
 fun RssListScreen(
     vm: RssViewModel,
-    onOpenArticle: (Long) -> Unit
+    onOpenArticle: (Long) -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val feeds by vm.feeds.collectAsState()
     val articles by vm.articles.collectAsState()
@@ -93,6 +98,7 @@ fun RssListScreen(
     val categories by vm.categories.collectAsState()
     val selectedCategory by vm.selectedCategory.collectAsState()
     val recommendedOnly by vm.recommendedOnly.collectAsState()
+    val prefs by vm.prefs.collectAsState()
     val ui by vm.ui.collectAsState()
     val c = LocalMetroColors.current
     val snackbar = remember { SnackbarHostState() }
@@ -113,15 +119,23 @@ fun RssListScreen(
     LaunchedEffect(vm) { vm.maybeAutoRefresh() }
 
     val feedTitleOf: (Long) -> String = { id -> feeds.firstOrNull { it.id == id }?.title ?: "RSS" }
-    val categoryOf: (Long) -> String = { id ->
-        feeds.firstOrNull { it.id == id }?.category ?: "未分类"
-    }
+    val categoryOf: (Long) -> String = { id -> feeds.firstOrNull { it.id == id }?.category ?: "未分类" }
     val categoryColorOf: (Long) -> Color = { id ->
         val f = feeds.firstOrNull { it.id == id }
         val hex = f?.color.orEmpty()
         if (hex.isNotBlank()) MetroPalette.parseHex(hex) else MetroPalette.forCategory(f?.category ?: "未分类")
     }
-    val selectedCategoryName = categories.firstOrNull { it.id == selectedCategory }?.name
+    val recommendedOf: (Long) -> Boolean = { id -> feeds.firstOrNull { it.id == id }?.recommended == true }
+    val selectedCategoryItem = categories.firstOrNull { it.id == selectedCategory }
+    val selectedCategoryName = selectedCategoryItem?.name
+    val selectedFeedName = feeds.firstOrNull { it.id == selected }?.title
+    val defaultView = selectedCategory == null && !recommendedOnly && selected == 0L
+    val heads = remember(articles) { articles.take(5) }
+    val rest = remember(articles) { if (articles.size > 5) articles.drop(5) else emptyList() }
+    val visibleFeeds = if (selectedCategory == null) feeds else feeds.filter { selectedCategory in it.collectionIds }
+    val unreadByFeed = remember(articles) {
+        articles.filter { !it.read }.groupingBy { it.feedId }.eachCount()
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -133,8 +147,10 @@ fun RssListScreen(
                 .padding(padding)
                 .background(c.background)
         ) {
-            MetroPageHeader(
-                title = "RSS 订阅",
+            MetroPivotHeader(
+                title = "订阅",
+                nextTitle = "设置",
+                onNext = onOpenSettings,
                 trailing = {
                     if (ui.refreshing) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -143,62 +159,63 @@ fun RssListScreen(
                         MetroSquareButton(
                             icon = Icons.Default.Refresh,
                             contentDescription = "刷新全部",
-                            onClick = vm::refresh
+                            onClick = vm::refresh,
+                            size = 36.dp
                         )
                         Spacer(Modifier.width(2.dp))
                     }
                     MetroSquareButton(
                         icon = Icons.Default.Add,
                         contentDescription = "订阅与分类管理",
-                        onClick = vm::openFeedManager
+                        onClick = vm::openFeedManager,
+                        size = 36.dp
                     )
                 }
             )
 
-            // 第一排：分类（rss 合集）—— 一个源可属于多个分类
+            // 第一排：分类 —— 一行文字（选中白 / 粗，未选灰），不再是两排小方块
             Row(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MetroChip("全部", selectedCategory == null && !recommendedOnly) {
-                    vm.selectCategory(null); vm.selectFeed(0L)
+                PivotTextChip("全部", selectedCategory == null && !recommendedOnly && selected == 0L) {
+                    vm.selectCategory(null)
+                    vm.selectFeed(0L)
+                    if (recommendedOnly) vm.toggleRecommendedOnly()
                 }
-                MetroChip("★ 推荐", recommendedOnly) { vm.toggleRecommendedOnly() }
+                PivotTextChip("★ 推荐", recommendedOnly) { vm.toggleRecommendedOnly() }
                 categories.forEach { cat ->
-                    MetroChip(cat.name, selectedCategory == cat.id) {
+                    PivotTextChip(cat.name, selectedCategory == cat.id) {
                         vm.selectCategory(if (selectedCategory == cat.id) null else cat.id)
                     }
                 }
-                MetroChip("＋ 管理", false) { vm.openFeedManager() }
+                PivotTextChip("＋ 管理", false) { vm.openFeedManager() }
             }
 
-            // 第二排：订阅源（选了分类时显示属于该分类的所有源，多归属也在这里体现）
-            val visibleFeeds = if (selectedCategory == null) feeds
-            else feeds.filter { selectedCategory in it.collectionIds }
+            // 第二排：订阅源 —— 更小号的文字行，选了分类时只列该分类下的源
             Row(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MetroChip("全部源", selected == 0L) { vm.selectFeed(0L) }
+                FeedTextChip("全部源", selected == 0L) { vm.selectFeed(0L) }
                 visibleFeeds.forEach { f ->
-                    MetroChip(f.title, selected == f.id) { vm.selectFeed(f.id) }
+                    FeedTextChip(f.title + if (f.recommended) " ★" else "", selected == f.id) { vm.selectFeed(f.id) }
                 }
-                MetroChip("＋ 订阅", false) { vm.openFeedManager() }
             }
 
             if (selectedCategoryName != null) {
-                val note = categories.firstOrNull { it.id == selectedCategory }?.note.orEmpty()
+                val note = selectedCategoryItem?.note.orEmpty()
                 Text(
                     listOf(selectedCategoryName, note).filter { it.isNotBlank() }.joinToString("  ·  "),
                     style = MaterialTheme.typography.labelSmall,
                     color = c.muted,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                 )
             }
 
@@ -207,8 +224,8 @@ fun RssListScreen(
                 Text(
                     ui.refreshProgress,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                    color = c.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                 )
             }
 
@@ -220,7 +237,7 @@ fun RssListScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         val tip = when {
                             feeds.isEmpty() -> "还没有订阅源"
-                            recommendedOnly -> "还没有标为★推荐的订阅源"
+                            recommendedOnly -> "还没有标为 ★ 推荐的订阅源"
                             selectedCategoryName != null -> "「$selectedCategoryName」下还没有文章"
                             else -> "这个源还没有文章"
                         }
@@ -237,23 +254,97 @@ fun RssListScreen(
                 return@Column
             }
 
-            // 双列错落信息流：每张卡片都是 Metro 硬边纯色磁贴
-            LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(2),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(2.dp),
-                verticalItemSpacing = 2.dp,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                items(articles, key = { it.id }) { a ->
-                    MetroFeedCard(
-                        article = a,
-                        feedTitle = feedTitleOf(a.feedId),
-                        category = categoryOf(a.feedId),
-                        categoryColor = categoryColorOf(a.feedId),
-                        recommended = feeds.firstOrNull { it.id == a.feedId }?.recommended == true,
-                        onClick = { vm.markRead(a.id); onOpenArticle(a.id) }
-                    )
+            if (defaultView) {
+                // ---------------- 默认视图：今日头条 + 订阅源磁贴 + 最新更新 ----------------
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 26.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item(key = "today-line") {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                            Text("今日头条", color = c.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text(
+                                "更新于刚刚 · 共 ${articles.size} 篇",
+                                color = c.muted,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    item(key = "headline") {
+                        HeadlineFlipTile(
+                            heads = heads,
+                            live = prefs.liveTiles,
+                            feedTitleOf = feedTitleOf,
+                            categoryOf = categoryOf,
+                            categoryColorOf = categoryColorOf,
+                            recommendedOf = recommendedOf,
+                            onOpen = { a -> vm.markRead(a.id); onOpenArticle(a.id) }
+                        )
+                    }
+                    if (visibleFeeds.isNotEmpty()) {
+                        item(key = "source-head") {
+                            RssSectionHead("订阅源", "左右滑动 · 点开只看这个源")
+                        }
+                        item(key = "source-row") {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(visibleFeeds, key = { it.id }) { f ->
+                                    val latest = remember(articles, f.id) {
+                                        articles.firstOrNull { it.feedId == f.id && it.imageUrl.isNotBlank() }
+                                            ?: articles.firstOrNull { it.feedId == f.id }
+                                    }
+                                    SourceTile(
+                                        feed = f,
+                                        latest = latest,
+                                        unread = unreadByFeed[f.id] ?: 0,
+                                        onClick = { vm.selectFeed(f.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (rest.isNotEmpty()) {
+                        item(key = "latest-head") {
+                            RssSectionHead("最新更新", "全部 ${rest.size} 条 · 按时间排序")
+                        }
+                        items(rest, key = { "rest-${it.id}" }) { a ->
+                            ArticleWideTile(
+                                article = a,
+                                feedTitle = feedTitleOf(a.feedId),
+                                category = categoryOf(a.feedId),
+                                categoryColor = categoryColorOf(a.feedId),
+                                recommended = recommendedOf(a.feedId),
+                                onClick = { vm.markRead(a.id); onOpenArticle(a.id) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                // ---------------- 筛选视图：按时间排列的头图磁贴 ----------------
+                val title = when {
+                    recommendedOnly -> "★ 推荐源"
+                    selectedFeedName != null -> selectedFeedName
+                    selectedCategoryName != null -> selectedCategoryName
+                    else -> "全部文章"
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 26.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    item(key = "filter-head") {
+                        RssSectionHead(title, "共 ${articles.size} 篇 · 按时间排序")
+                    }
+                    items(articles, key = { it.id }) { a ->
+                        ArticleWideTile(
+                            article = a,
+                            feedTitle = feedTitleOf(a.feedId),
+                            category = categoryOf(a.feedId),
+                            categoryColor = categoryColorOf(a.feedId),
+                            recommended = recommendedOf(a.feedId),
+                            onClick = { vm.markRead(a.id); onOpenArticle(a.id) }
+                        )
+                    }
                 }
             }
         }
@@ -270,9 +361,200 @@ fun RssListScreen(
     }
 }
 
-/** Metro 信息流卡片：没有头图时退化成分类色磁贴 */
+/** WP10 Pivot 风格文字筛选：选中白色中等字重，未选灰色细体；不再用方块 chip */
 @Composable
-private fun MetroFeedCard(
+private fun PivotTextChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val c = LocalMetroColors.current
+    Text(
+        text,
+        color = if (selected) c.text else c.muted,
+        fontSize = 19.sp,
+        fontWeight = if (selected) FontWeight.Medium else FontWeight.Light,
+        maxLines = 1,
+        modifier = Modifier
+            .bouncyClickable(onClick = onClick)
+            .padding(vertical = 5.dp)
+    )
+}
+
+@Composable
+private fun FeedTextChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val c = LocalMetroColors.current
+    Text(
+        text,
+        color = if (selected) c.text else c.muted,
+        fontSize = 13.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .bouncyClickable(onClick = onClick)
+            .padding(vertical = 3.dp)
+    )
+}
+
+@Composable
+private fun RssSectionHead(title: String, trailing: String) {
+    val c = LocalMetroColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Text(
+            title,
+            color = c.text,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Light,
+            modifier = Modifier.weight(1f)
+        )
+        Text(trailing, color = c.muted, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+/** 今日头条：5 条头条轮播的大图磁贴（8 秒一条，3D 翻面；点开当前那一条） */
+@Composable
+private fun HeadlineFlipTile(
+    heads: List<RssArticle>,
+    live: Boolean,
+    feedTitleOf: (Long) -> String,
+    categoryOf: (Long) -> String,
+    categoryColorOf: (Long) -> Color,
+    recommendedOf: (Long) -> Boolean,
+    onOpen: (RssArticle) -> Unit
+) {
+    if (heads.isEmpty()) return
+    FlipTile(
+        pages = heads.size,
+        key = heads.joinToString(",") { it.id.toString() },
+        enabled = live,
+        intervalMs = 8000L,
+        startDelayMs = 3200L,
+        modifier = Modifier.fillMaxWidth().height(212.dp),
+        onClick = { idx -> heads.getOrNull(idx)?.let { onOpen(it) } }
+    ) { idx ->
+        val a = heads.getOrNull(idx) ?: return@FlipTile
+        val category = categoryOf(a.feedId)
+        Box(Modifier.fillMaxSize().background(categoryColorOf(a.feedId))) {
+            RemoteImage(
+                url = a.imageUrl,
+                placeholderColor = categoryColorOf(a.feedId),
+                placeholderLabel = category,
+                modifier = Modifier.fillMaxSize(),
+                contentDescription = a.title
+            )
+            Box(Modifier.fillMaxSize().background(tileScrim()))
+            Row(
+                modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    (if (recommendedOf(a.feedId)) "★ " else "") + category,
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.sp
+                )
+                if (a.translatedText.isNotBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("译", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Column(
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+            ) {
+                Text(
+                    a.title,
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    lineHeight = 30.sp,
+                    fontWeight = FontWeight.Light,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    listOf(feedTitleOf(a.feedId), formatTime(a.publishedAt)).filter { it.isNotBlank() }.joinToString("  ·  "),
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                "${idx + 1} / ${heads.size}",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 11.sp,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp)
+            )
+        }
+    }
+}
+
+/** 订阅源横向磁贴：最新文章头图 + 源名 + 未读徽标，点开只看这个源 */
+@Composable
+private fun SourceTile(feed: RssFeed, latest: RssArticle?, unread: Int, onClick: () -> Unit) {
+    val color = MetroPalette.parseHex(feed.color)
+    Box(
+        modifier = Modifier
+            .width(150.dp)
+            .height(114.dp)
+            .background(color)
+            .bouncyClickable(onClick = onClick)
+    ) {
+        if (latest != null) {
+            RemoteImage(
+                url = latest.imageUrl,
+                placeholderColor = color,
+                placeholderLabel = feed.category.ifBlank { "未分类" },
+                modifier = Modifier.fillMaxSize(),
+                contentDescription = feed.title
+            )
+            Box(Modifier.fillMaxSize().background(tileScrim()))
+        }
+        Text(
+            feed.title,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 9.dp, end = 34.dp)
+        )
+        if (unread > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .background(Color(0xAA000000), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (unread > 99) "99+" else "$unread",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        if (latest != null) {
+            Text(
+                latest.title,
+                color = Color.White,
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Light,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 9.dp)
+            )
+        }
+    }
+}
+
+/** 信息流磁贴：头图满铺 + 深色渐变 + 白字（无图时退回分类色块） */
+@Composable
+private fun ArticleWideTile(
     article: RssArticle,
     feedTitle: String,
     category: String,
@@ -281,85 +563,58 @@ private fun MetroFeedCard(
     onClick: () -> Unit
 ) {
     val c = LocalMetroColors.current
-    val tileColor = categoryColor
-    val ratio = when ((article.id % 4).toInt()) {
-        0 -> 1.05f
-        1 -> 0.82f
-        2 -> 1.28f
-        else -> 0.94f
-    }
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (article.read) 0.62f else 1f)
-            .background(c.surfaceAlt)
+            .height(132.dp)
+            .alpha(if (article.read) 0.66f else 1f)
+            .background(categoryColor)
             .bouncyClickable(onClick = onClick)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (article.imageUrl.isNotBlank()) Modifier.aspectRatio(ratio)
-                    else Modifier.height(112.dp)
-                )
-        ) {
-            RemoteImage(
-                url = article.imageUrl,
-                placeholderColor = tileColor,
-                placeholderLabel = category,
-                modifier = Modifier.fillMaxSize(),
-                contentDescription = article.title
-            )
+        RemoteImage(
+            url = article.imageUrl,
+            placeholderColor = categoryColor,
+            placeholderLabel = category,
+            modifier = Modifier.fillMaxSize(),
+            contentDescription = article.title
+        )
+        Box(Modifier.fillMaxSize().background(tileScrim()))
+        Text(
+            (if (recommended) "★ " else "") + category,
+            color = Color.White.copy(alpha = 0.9f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 1.sp,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp)
+        )
+        if (article.translatedText.isNotBlank()) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .background(tileColor)
-                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .background(c.accent)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
-                Text(
-                    if (recommended) "★ $category" else category,
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-            }
-            if (article.translatedText.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .background(c.accent)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Text("译", color = c.onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
+                Text("译", color = c.onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+        Column(
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 11.dp)
+        ) {
             Text(
                 article.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = c.text,
-                maxLines = 3,
+                color = Color.White,
+                fontSize = 18.sp,
+                lineHeight = 23.sp,
+                fontWeight = FontWeight.Light,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (article.summary.isNotBlank()) {
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    article.summary.trim(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
-                listOf(feedTitle, formatTime(article.publishedAt))
-                    .filter { it.isNotBlank() }
-                    .joinToString("  ·  "),
-                style = MaterialTheme.typography.labelSmall,
-                color = c.accent,
+                listOf(feedTitle, formatTime(article.publishedAt)).filter { it.isNotBlank() }.joinToString("  ·  "),
+                color = Color.White.copy(alpha = 0.8f),
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

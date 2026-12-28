@@ -68,6 +68,8 @@
   // 全局缓存避免同一 URL 重复下载；DOM 节点用 dataset 记住已处理的 URL。
   const _imgLocalCache = Object.create(null); // url -> Promise<string>，并发复用同一请求
   function localizeImage(img, url, fallback) {
+    // 本地生成的封面 / 内嵌 data URL 直接显示，只有网络图片才走缓存本地化
+    if (url && /^data:image\//i.test(url)) { img.src = url; return; }
     if (!url || !/^https?:\/\//i.test(url)) {
       if (fallback) fallback(img);
       return;
@@ -122,6 +124,99 @@
     const t = Store.settings().theme;
     return t === 'dark' || (t === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   }
+  // ================================================================ 动态磁贴（WP10 Flip / Cycle 引擎）
+  const LiveTiles = (function () {
+    const items = [];
+    let timer = null;
+    function reduced() {
+      try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+    }
+    function enabled() {
+      return Store.settings().liveTiles !== false && !reduced();
+    }
+    function parseDelays(el) {
+      const raw = (el.dataset.delays || '').split(',').map(x => Number(x.trim())).filter(x => x > 0);
+      const interval = Number(el.dataset.interval) || 8000;
+      return raw.length ? raw : [interval];
+    }
+    function setFace(item, idx) {
+      const n = item.faces.length;
+      if (!n) return;
+      item.idx = ((idx % n) + n) % n;
+      item.faces.forEach((f, i) => {
+        f.classList.toggle('active', i === item.idx);
+        f.classList.toggle('prev', i === (item.idx - 1 + n) % n);
+        f.setAttribute('aria-hidden', i === item.idx ? 'false' : 'true');
+      });
+    }
+    function next(item) {
+      setFace(item, item.idx + 1);
+      item.nextAt = Date.now() + (item.delays[item.idx] || item.delays[0] || 8000);
+    }
+    function tick() {
+      if (!enabled()) return;
+      if (document.hidden) return;
+      const now = Date.now();
+      items.forEach(it => {
+        if (!it.el.isConnected) return;
+        if (it.hover || it.focus) return;
+        if (!it.el.offsetParent) return;
+        if (now >= it.nextAt) next(it);
+      });
+    }
+    function ensureTimer() {
+      if (!timer) timer = setInterval(tick, 350);
+    }
+    function scan(scope) {
+      // 重绘后旧磁贴元素或它的面节点会脱离文档：一并清理，避免把翻面状态写到旧节点上
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (!it.el.isConnected || !it.faces.length || !it.faces[0].isConnected) items.splice(i, 1);
+      }
+      const root = scope || document;
+      root.querySelectorAll('.live-tile').forEach(el => {
+        if (items.some(it => it.el === el)) return;
+        const faces = Array.from(el.querySelectorAll(':scope > .tile-faces > .tile-face'));
+        if (faces.length < 2) return;
+        const delays = parseDelays(el);
+        const it = {
+          el, faces, delays, idx: 0,
+          nextAt: Date.now() + (Number(el.dataset.startDelay) || delays[0] || 8000),
+          hover: false, focus: false
+        };
+        faces.forEach((f, i) => f.classList.toggle('active', i === 0));
+        el.addEventListener('mouseenter', () => { it.hover = true; });
+        el.addEventListener('mouseleave', () => { it.hover = false; it.nextAt = Date.now() + 1200; });
+        el.addEventListener('focusin', () => { it.focus = true; });
+        el.addEventListener('focusout', () => { it.focus = false; it.nextAt = Date.now() + 1200; });
+        items.push(it);
+      });
+      ensureTimer();
+    }
+    function advance(el) {
+      const it = items.find(x => x.el === el);
+      if (it) { next(it); return true; }
+      return false;
+    }
+    function advanceAll() {
+      items.forEach(it => { if (it.el.offsetParent) next(it); });
+    }
+    function refresh() {
+      const now = Date.now();
+      items.forEach(it => { it.nextAt = now + 1500; });
+    }
+    function setPaused(p) {
+      // 暂停时只冻结计时：恢复时给每个磁贴一个完整周期，避免一恢复就立刻翻
+      items.forEach(it => { it.nextAt = Date.now() + (it.delays[it.idx] || 8000); });
+    }
+    return {
+      scan, advance, advanceAll, refresh, setPaused, enabled,
+      items: () => items.slice(),
+      count: () => items.length
+    };
+  })();
+  window.LiveTiles = LiveTiles;
+
   function applySettings() {
     const s = Store.settings();
     document.body.dataset.ui = isDark() ? 'dark' : 'light';
@@ -129,6 +224,12 @@
     const accent = /^#[0-9a-fA-F]{6}$/.test(s.accent || '') ? s.accent : '#0050EF';
     document.documentElement.style.setProperty('--accent', accent);
     $$('#setAccent button').forEach(b => b.classList.toggle('on', (b.dataset.hex || '').toUpperCase() === accent.toUpperCase()));
+    const liveOn = s.liveTiles !== false;
+    document.body.dataset.liveTiles = liveOn ? 'on' : 'off';
+    if ($('#setLiveTiles')) $('#setLiveTiles').checked = liveOn;
+    const abStatus = $('#abStatus');
+    if (abStatus) abStatus.textContent = liveOn ? 'Windows Phone 动态磁贴' : '动态磁贴已关闭';
+    LiveTiles.setPaused(!liveOn);
     const fonts = {
       serif: 'Georgia, "Songti SC", "SimSun", "Source Han Serif SC", serif',
       sans: '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif',
@@ -326,6 +427,9 @@
     // 书库是书架里的次级视图：顶栏高亮仍停在「书架」
     const navKey = v === 'discover' ? 'shelf' : v;
     $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === navKey));
+    const setTab = $('#btnSettings');
+    if (setTab) setTab.classList.remove('active');
+    if (v !== 'rss') closeRssManaging();
     $('#readerActions').hidden = (v !== 'reader');
     if (v === 'shelf') renderShelf();
     if (v === 'discover') renderDiscoverSources();
@@ -348,39 +452,107 @@
     return sw;
   }
 
+  /** 第一本在读书或最近读过的书（用于拼贴/继续阅读） */
+  function lastReadBook() {
+    const id = Store.data.lastBookId;
+    const b = id ? Store.book(id) : null;
+    if (b) return b;
+    const list = Store.books().slice().sort((x, y) => (y.lastRead || 0) - (x.lastRead || 0));
+    return list.find(x => (x.progress && x.progress.ratio) > 0) || list[0] || null;
+  }
+  function bookNoteOf(b) {
+    const notes = (Store.data.notes || []).filter(n => n.bookId === b.id);
+    if (!notes.length) return null;
+    const last = notes.slice().sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))[0];
+    return (last.quote || last.content || '').trim() || null;
+  }
+  function bookCoverSrc(b) {
+    return b.cover || Parsers.generateCover(b.title, b.author, b.type);
+  }
+
+  /** 书单磁贴：2×2 封面拼贴 + 信息面；没有书的书单用色块 + 大数字 */
   function renderShelfCollections() {
     const box = $('#shelfCollections');
     if (!box) return;
     const cols = Store.collections(KIND_BOOKS);
     if (shelfCollectionId && !cols.some(c => c.id === shelfCollectionId)) shelfCollectionId = null;
     box.innerHTML = '';
-    const mkTab = (id, name, count, col) => {
-      const wrap = el('div', 'shelf-col' + ((shelfCollectionId || null) === id ? ' active' : ''));
-      if (col) wrap.dataset.colId = col.id;
-      const main = el('button', 'shelf-col-main');
-      main.type = 'button';
-      if (col) wrap.appendChild(colSwatch(col, 'sm'));
-      main.appendChild(el('span', 'shelf-col-name', Parsers.escapeHtml(name)));
-      main.appendChild(el('span', 'shelf-col-count', String(count)));
-      main.onclick = () => { shelfCollectionId = id; renderShelf(); };
-      if (col) {
-        main.oncontextmenu = (e) => { e.preventDefault(); openBooklistMenu(col, main); };
-        wrap.appendChild(main);
-        const more = el('button', 'shelf-col-more', '⋯');
-        more.type = 'button';
-        more.title = '书单操作';
-        more.onclick = (ev) => { ev.stopPropagation(); openBooklistMenu(col, more); };
-        wrap.appendChild(more);
+    const head = el('div', 'shelf-block-head');
+    head.appendChild(el('span', 'shelf-block-title', '我的书单'));
+    const all = el('button', 'shelf-all-btn' + (shelfCollectionId ? '' : ' on'), '全部藏书 · ' + Store.data.books.length);
+    all.type = 'button';
+    all.onclick = () => { shelfCollectionId = null; renderShelf(); };
+    head.appendChild(all);
+    box.appendChild(head);
+
+    cols.forEach((c, idx) => {
+      const books = Store.booksInCollection(c.id);
+      const active = shelfCollectionId === c.id;
+      const tile = el('div', 'shelf-col live-tile' + (active ? ' active' : ''));
+      tile.dataset.colId = c.id;
+      tile.dataset.startDelay = String(4200 + idx * 1400);
+      tile.dataset.delays = '9000,6000';
+      tile.tabIndex = 0;
+      tile.setAttribute('role', 'button');
+      tile.title = c.note ? (c.name + ' · ' + c.note) : c.name;
+
+      const faces = el('div', 'tile-faces');
+      const coverFace = el('div', 'tile-face active booklist-face booklist-cover-face');
+      if (books.length) {
+        const mosaic = el('div', 'booklist-mosaic');
+        for (let i = 0; i < 4; i++) {
+          const cell = el('div', 'booklist-cell');
+          if (books[i]) {
+            const img = el('img');
+            img.src = bookCoverSrc(books[i]); img.alt = '';
+            cell.appendChild(img);
+          }
+          mosaic.appendChild(cell);
+        }
+        coverFace.appendChild(mosaic);
+      } else if (c.cover) {
+        const img = el('img', 'booklist-cover');
+        img.src = c.cover; img.alt = '';
+        coverFace.appendChild(img);
       } else {
-        wrap.appendChild(main);
+        coverFace.style.background = c.color || 'var(--accent)';
       }
-      box.appendChild(wrap);
-    };
-    mkTab(null, '全部藏书', Store.data.books.length, null);
-    cols.forEach(c => mkTab(c.id, c.name, Store.booksInCollection(c.id).length, c));
+      coverFace.appendChild(el('div', 'tile-shade'));
+      coverFace.appendChild(el('div', 'tile-grad'));
+      coverFace.appendChild(el('div', 'tile-label', '书单'));
+      coverFace.appendChild(el('div', 'booklist-name', Parsers.escapeHtml(c.name) + ' · ' + books.length + ' 本'));
+      const more = el('button', 'shelf-col-more tile-noflip', '⋯');
+      more.type = 'button';
+      more.title = '书单操作';
+      more.onclick = (ev) => { ev.stopPropagation(); openBooklistMenu(c, more); };
+      coverFace.appendChild(more);
+
+      const statFace = el('div', 'tile-face booklist-face booklist-stat-face');
+      statFace.style.background = c.color || 'var(--accent)';
+      statFace.appendChild(el('div', 'tile-label', '书单'));
+      statFace.appendChild(el('div', 'booklist-big', String(books.length)));
+      statFace.appendChild(el('div', 'booklist-name', Parsers.escapeHtml(c.name)));
+      if (c.note) statFace.appendChild(el('div', 'booklist-note', Parsers.escapeHtml(c.note)));
+      const more2 = el('button', 'shelf-col-more tile-noflip', '⋯');
+      more2.type = 'button';
+      more2.title = '书单操作';
+      more2.onclick = (ev) => { ev.stopPropagation(); openBooklistMenu(c, more2); };
+      statFace.appendChild(more2);
+
+      faces.appendChild(coverFace);
+      faces.appendChild(statFace);
+      tile.appendChild(faces);
+      tile.onclick = () => {
+        shelfCollectionId = active ? null : c.id;
+        renderShelf();
+      };
+      tile.oncontextmenu = (e) => { e.preventDefault(); openBooklistMenu(c, tile); };
+      box.appendChild(tile);
+    });
+
     const add = el('button', 'shelf-col-add');
     add.type = 'button';
-    add.innerHTML = '<svg class="ico sm"><use href="#i-plus"/></svg><span class="lbl">新建书单</span>';
+    add.innerHTML = '<svg class="ico"><use href="#i-plus"/></svg><span class="lbl">新建书单</span>';
     add.onclick = () => openCollectionDialog(KIND_BOOKS, null);
     box.appendChild(add);
   }
@@ -461,21 +633,37 @@
     $('#shelfStats').textContent = activeCol
       ? '书单「' + activeCol.name + '」· ' + pool.length + ' 本' + (q ? ' · 匹配 ' + books.length + ' 本' : '')
       : '共 ' + Store.data.books.length + ' 本' + (q ? ' · 匹配 ' + books.length + ' 本' : '') + ' · 最近阅读优先';
-    books.forEach(b => {
-      const card = el('div', 'book-card');
+    books.forEach((b, idx) => {
       const ratio = Math.max(0, Math.min(1, (b.progress && b.progress.ratio) || 0));
-      const cover = el('div', 'book-cover');
-      if (b.cover) { const img = el('img'); img.src = b.cover; img.alt = b.title; cover.appendChild(img); }
-      else { const img = el('img'); img.src = Parsers.generateCover(b.title, b.author, b.type); cover.appendChild(img); }
-      cover.appendChild(el('span', 'badge', b.type.toUpperCase()));
+      const coverSrc = bookCoverSrc(b);
+      const card = el('div', 'book-card' + (ratio > 0 ? ' live-tile' : ''));
+      card.dataset.startDelay = String(5200 + idx * 1100);
+      card.dataset.delays = '12000,7000';
+      const faces = el('div', 'tile-faces');
+      const coverFace = el('div', 'tile-face active book-face book-face-cover');
+      const img = el('img', 'bf-img');
+      img.src = coverSrc; img.alt = b.title || '';
+      coverFace.appendChild(img);
+      coverFace.appendChild(el('div', 'tile-shade'));
+      coverFace.appendChild(el('div', 'tile-grad'));
+      coverFace.appendChild(el('span', 'badge', String(b.type || '').toUpperCase()));
+      coverFace.appendChild(el('div', 'book-title', Parsers.escapeHtml(b.title)));
+      coverFace.appendChild(el('div', 'book-progress', (ratio > 0 ? '已读 ' + Math.round(ratio * 100) + '%' : '未开始') + ' · ' + fmtTime(b.lastRead)));
       const tr = el('div', 'progress-track');
       const fl = el('div', 'progress-fill'); fl.style.width = (ratio * 100).toFixed(1) + '%'; tr.appendChild(fl);
-      cover.appendChild(tr);
-      const meta = el('div', 'book-meta');
-      meta.appendChild(el('div', 'book-title', Parsers.escapeHtml(b.title)));
-      meta.appendChild(el('div', 'book-author', Parsers.escapeHtml(b.author || '未知作者')));
-      meta.appendChild(el('div', 'book-progress', (ratio > 0 ? '已读 ' + Math.round(ratio * 100) + '%' : '未开始') + ' · ' + fmtTime(b.lastRead)));
-      card.appendChild(cover); card.appendChild(meta);
+      coverFace.appendChild(tr);
+      faces.appendChild(coverFace);
+      if (ratio > 0) {
+        const pFace = el('div', 'tile-face book-face book-face-progress');
+        pFace.style.background = 'var(--accent)';
+        pFace.appendChild(el('div', 'tile-label', '阅读进度'));
+        pFace.appendChild(el('div', 'bf-big', Math.round(ratio * 100) + '%'));
+        pFace.appendChild(el('div', 'bf-title', Parsers.escapeHtml(b.title)));
+        const notesN = (Store.data.notes || []).filter(n => n.bookId === b.id).length;
+        pFace.appendChild(el('div', 'bf-meta', Parsers.escapeHtml(b.author || '未知作者') + ' · ' + notesN + ' 条笔记'));
+        faces.appendChild(pFace);
+      }
+      card.appendChild(faces);
       card.onclick = () => openBook(b.id);
       card.oncontextmenu = (e) => {
         e.preventDefault();
@@ -483,32 +671,65 @@
       };
       grid.appendChild(card);
     });
+    // 新渲染的磁贴注册进 Flip 引擎（只对含多面的磁贴生效）
+    LiveTiles.scan(grid);
   }
 
-  /** 首屏「继续阅读」：最近读过的那本，点一下直接回到上次的句子 */
+  /** 首屏「继续阅读」：WP10 Flip 磁贴（封面 → 进度 → 摘录/笔记），点击直接回到上次的句子 */
   function renderContinueCard() {
     const card = $('#continueCard');
     if (!card) return;
     const label = $('#shelfSectionLabel');
-    if (shelfCollectionId) { card.hidden = true; if (label) label.textContent = '书单里的书'; return; }
-    const id = Store.data.lastBookId;
-    const b = id ? Store.book(id) : null;
+    if (shelfCollectionId) {
+      card.hidden = true;
+      if (label) label.textContent = '书单里的书';
+      return;
+    }
+    const b = lastReadBook();
     if (label) label.textContent = b ? '全部藏书' : '书架';
     if (!b) { card.hidden = true; return; }
     card.hidden = false;
     const ratio = Math.max(0, Math.min(1, (b.progress && b.progress.ratio) || 0));
+    const notes = (Store.data.notes || []).filter(n => n.bookId === b.id);
+    const quote = bookNoteOf(b);
+    const coverSrc = bookCoverSrc(b);
+    card.className = 'live-tile continue-card';
+    card.dataset.startDelay = '2500';
+    card.dataset.delays = '10000,5000,5000';
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', '继续阅读《' + (b.title || '') + '》');
     card.innerHTML =
-      '<img class="continue-cover" alt="" data-cover="1">' +
-      '<div class="continue-info">' +
-        '<div class="continue-eyebrow">继续阅读</div>' +
-        '<div class="continue-title">' + Parsers.escapeHtml(b.title) + '</div>' +
-        '<div class="continue-meta">' + Parsers.escapeHtml(b.author || '未知作者') +
-          ' · 已读 ' + Math.round(ratio * 100) + '% · ' + fmtTime(b.lastRead) + '</div>' +
-        '<div class="continue-track"><i style="width:' + (ratio * 100).toFixed(1) + '%"></i></div>' +
-      '</div><div class="continue-go">继续 →</div>';
+      '<div class="tile-faces">' +
+        '<div class="tile-face active continue-face continue-cover-face">' +
+          '<img class="continue-bg" alt="" data-cover="1">' +
+          '<div class="tile-shade"></div><div class="tile-grad"></div>' +
+          '<div class="tile-label">继续阅读</div>' +
+          '<div class="continue-title">' + Parsers.escapeHtml(b.title) + '</div>' +
+          '<div class="continue-sub">' + Parsers.escapeHtml(b.author || '未知作者') +
+            ' · 已读 ' + Math.round(ratio * 100) + '%</div>' +
+          '<div class="continue-track"><i style="width:' + (ratio * 100).toFixed(1) + '%"></i></div>' +
+        '</div>' +
+        '<div class="tile-face continue-face continue-progress-face">' +
+          '<div class="tile-label">阅读进度</div>' +
+          '<div class="continue-percent">' + Math.round(ratio * 100) + '%</div>' +
+          '<div class="continue-sub">' + Parsers.escapeHtml(b.title) + ' · ' + fmtTime(b.lastRead) + '</div>' +
+          '<div class="continue-track"><i style="width:' + (ratio * 100).toFixed(1) + '%"></i></div>' +
+          '<div class="continue-small">' + notes.length + ' 条笔记 · ' + ((Store.data.bookmarks || []).filter(x => x.bookId === b.id).length) + ' 个书签</div>' +
+        '</div>' +
+        '<div class="tile-face continue-face continue-note-face">' +
+          '<div class="tile-label">' + (quote ? '摘录' : '开始阅读') + '</div>' +
+          '<div class="continue-quote">' + (quote
+            ? '「' + Parsers.escapeHtml(quote.slice(0, 70)) + (quote.length > 70 ? '…' : '') + '」'
+            : '「' + Parsers.escapeHtml((b.title || '') + '」还没写下笔记。读到哪里，想法就记在哪里。')) + '</div>' +
+          '<div class="continue-small">— ' + Parsers.escapeHtml(b.title) + '</div>' +
+        '</div>' +
+      '</div>';
     const img = card.querySelector('[data-cover]');
-    if (img) img.src = b.cover || Parsers.generateCover(b.title, b.author, b.type);
+    if (img) img.src = coverSrc;
     card.onclick = () => openBook(b.id);
+    card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openBook(b.id); } };
+    LiveTiles.scan(card.parentNode || document);
   }
 
   // ================================================================ 勋章
@@ -1535,7 +1756,7 @@
     'next-chapter': () => stepChapter(1),
     'goto': () => { if (!cur) return toast('先打开一本书'); openDlg('dlgGoto'); },
     'help': () => { buildHelp(); openDlg('dlgHelp'); },
-    'about': () => toast('阅书 Reader 桌面版 v3.0.0 · EPUB / PDF / TXT / MD', 3500)
+    'about': () => toast('阅书 Reader 桌面版 v3.2.0 · EPUB / PDF / TXT / MD', 3500)
   };
 
   function changeFont(d) {
@@ -1624,8 +1845,27 @@
     $('#navShelf').onclick = () => switchView('shelf');
     const btnDisBack = $('#btnDiscoverBack');
     if (btnDisBack) btnDisBack.onclick = () => switchView('shelf');
-    $('#btnSettings').onclick = () => { ReaderAPI.dataDir().then(d => { $('#setDataDir').textContent = d; }); openDlg('dlgSettings'); };
+    $('#btnSettings').onclick = () => {
+      $$('.nav-item').forEach(b => b.classList.remove('active'));
+      $('#btnSettings').classList.add('active');
+      ReaderAPI.dataDir().then(d => { $('#setDataDir').textContent = d; });
+      openDlg('dlgSettings');
+    };
     $('#btnHelp').onclick = MENU_ACTIONS.help;
+    // 底部 App Bar
+    const ab = (id, fn) => { const n = $(id); if (n) n.onclick = fn; };
+    ab('#abDiscover', () => switchView('discover'));
+    ab('#abImport', importBooks);
+    ab('#abBadges', openBadges);
+    ab('#abSearch', () => { if (view === 'shelf') { const s = $('#shelfSearch'); if (s) { s.focus(); s.select(); return; } } const c = $('#btnCommand'); if (c) c.click(); });
+    ab('#abRssRefresh', () => doRssRefresh());
+    ab('#abRssAdd', openRssFeedDlg);
+    ab('#abRssManage', () => { setRssManaging(!document.body.classList.contains('rss-managing')); });
+    ab('#abRssTranslate', () => doRssTranslate());
+    ab('#abMore', () => { const c = $('#btnCommand'); if (c) c.click(); });
+    const rssManageBtn = $('#btnRssManage'); if (rssManageBtn) rssManageBtn.onclick = () => setRssManaging(true);
+    const rssManageClose = $('#btnRssManageClose'); if (rssManageClose) rssManageClose.onclick = () => setRssManaging(false);
+    const rssBackdrop = $('#rssManageBackdrop'); if (rssBackdrop) rssBackdrop.onclick = () => setRssManaging(false);
     $('#btnToc').onclick = MENU_ACTIONS.toc;
     $('#btnPanel').onclick = MENU_ACTIONS.sidepanel;
     $('#btnSearch').onclick = MENU_ACTIONS.search;
@@ -1699,6 +1939,11 @@
     $('#setStep').oninput = (e) => { Store.setSetting('pageStep', +e.target.value / 100); applySettings(); };
     $('#setSmooth').onchange = (e) => Store.setSetting('smoothScroll', e.target.checked);
     $('#setAutoOpen').onchange = (e) => Store.setSetting('autoOpenLast', e.target.checked);
+    if ($('#setLiveTiles')) $('#setLiveTiles').onchange = (e) => {
+      Store.setSetting('liveTiles', e.target.checked);
+      applySettings();
+      toast(e.target.checked ? '已开启动态磁贴' : '已关闭动态磁贴');
+    };
     // ---- 桌面端常驻：开机自启 / 托盘驻留（仅 Electron）----
     if (ReaderAPI.isElectron) {
       const syncTray = () => { try { ReaderAPI.syncTrayOptions(); } catch (e) {} };
@@ -2105,6 +2350,8 @@
     $('#rssTitle').textContent = feat
       ? (feat.title || 'RSS')
       : (catName ? catName : '全部文章');
+    $('#rssTitle').style.display = '';
+    const rssManageBtn2 = $('#btnRssManage'); if (rssManageBtn2) rssManageBtn2.style.display = '';
     const sub = $('#rssSubtitle');
     if (sub) {
       if (feat) {
@@ -2127,6 +2374,8 @@
     list.hidden = showFront;
     if (showFront) {
       $('#rssTitle').textContent = '今日头条';
+      $('#rssTitle').style.display = 'none';
+      const rssManageBtn = $('#btnRssManage'); if (rssManageBtn) rssManageBtn.style.display = 'none';
       if (sub) { sub.hidden = true; sub.textContent = ''; }
       try {
         window.FrontPage.render(fp, articles, {
@@ -2134,6 +2383,8 @@
           categoryOf: (fid) => Store.categoryOf(Store.feed(fid)),
           recommendedIds: Store.recommendedIds(),
           localize: localizeImage,
+          liveTiles: Store.settings().liveTiles !== false,
+          autoRotate: Store.settings().liveTiles !== false,
           onOpen: (id) => openRssArticle(id)
         });
       } catch (e) {
@@ -2175,6 +2426,21 @@
       card.onclick = () => openRssArticle(a.id);
       list.appendChild(card);
     });
+  }
+
+  /** 订阅与分类管理：WP10 版改为从左侧滑出的管理抽屉，日常浏览保持全宽磁贴流 */
+  function setRssManaging(on) {
+    document.body.classList.toggle('rss-managing', !!on);
+    const bd = $('#rssManageBackdrop');
+    if (bd) bd.hidden = !on;
+    if (on) { renderRssCategories(); renderRssFeeds(); }
+  }
+  function closeRssManaging() {
+    if (document.body.classList.contains('rss-managing')) {
+      document.body.classList.remove('rss-managing');
+      const bd = $('#rssManageBackdrop');
+      if (bd) bd.hidden = true;
+    }
   }
 
   function renderRss() {
@@ -2489,6 +2755,7 @@
         openBook, importFiles, switchView, openRssArticle, localizeImage, toast,
         Store, Parsers, Opds, AutoRefresh: window.AutoRefresh, Motivation: window.Motivation,
         openBadges, openCollectionDialog, openRssFeedDlg, openBooklistPick, renderShelf, renderRss, applySettings,
+        LiveTiles, setRssManaging, closeRssManaging,
         get cur() { return cur; }
       };
       if (opened) await opened;

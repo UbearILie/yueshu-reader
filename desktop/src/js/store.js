@@ -46,6 +46,7 @@
     motivationEnabled: true,        // 劝学提醒（距上次读书12h后白天推送一句诗）
     // ---- v3 合集模型：RSS 分类与书单共用（仅存在 settings 内部，library.json 顶层不变）----
     accent: '#0050EF',              // WP8 强调色
+    liveTiles: true,                // WP10 动态磁贴：封面 / 头条自动翻面与轮播（悬停暂停）
     collections: [],                // [{id, kind:'rss'|'books', name, note, cover, color, order, builtin}]
     collectionLinks: { rss: {}, books: {} }, // { rss: {feedId:[cid]}, books: {bookId:[cid]} }
     collectionSeedVersion: 0        // 0/缺省 = 尚未从旧数据迁移

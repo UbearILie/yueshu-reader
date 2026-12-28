@@ -14,6 +14,7 @@ import com.latiao.reader.data.collections.CollectionsStore
 import com.latiao.reader.data.collections.deleteCollectionCover
 import com.latiao.reader.data.repo.BookRepository
 import com.latiao.reader.model.Book
+import com.latiao.reader.util.ReaderPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +39,10 @@ class ShelfViewModel(application: Application) : AndroidViewModel(application) {
 
     val books: StateFlow<List<Book>> =
         repository.books.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** 界面偏好（动态磁贴开关等） */
+    val prefs: StateFlow<ReaderPrefs> = app.settings.prefs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ReaderPrefs())
 
     /** 合集全量状态（书单 / 书籍归属变化时驱动界面重组） */
     val collectionsState: StateFlow<CollectionsState> = app.collections.state

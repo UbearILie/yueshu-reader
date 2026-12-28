@@ -259,6 +259,62 @@ fun MetroPageHeader(
     }
 }
 
+/**
+ * Windows 10 Mobile 风格 Pivot 页眉：当前页用 48sp Light 大字，下一页标题以灰字跟在右侧，
+ * 点一下灰色的下一页即可切换（对应桌面的 Pivot 大字导航）。
+ */
+@Composable
+fun MetroPivotHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    nextTitle: String? = null,
+    onNext: (() -> Unit)? = null,
+    trailing: @Composable RowScope.() -> Unit = {}
+) {
+    val c = LocalMetroColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(c.background)
+            .statusBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                Text(
+                    title,
+                    color = c.text,
+                    fontSize = 48.sp,
+                    lineHeight = 52.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = (-1).sp,
+                    maxLines = 1
+                )
+                if (nextTitle != null) {
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        nextTitle,
+                        color = c.muted.copy(alpha = 0.55f),
+                        fontSize = 48.sp,
+                        lineHeight = 52.sp,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = (-1).sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .bouncyClickable(enabled = onNext != null) { onNext?.invoke() }
+                            .padding(bottom = 4.dp)
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.Bottom, content = trailing)
+        }
+    }
+}
+
 /** 方形图标按钮（Metro 磁贴的最小形态） */
 @Composable
 fun MetroSquareButton(
