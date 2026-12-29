@@ -89,7 +89,7 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
   <nav data-page-node-id="cXrYewsC5vlfFfwRHoSZPh" class="topnav">
     <button data-page-node-id="2Qoh8KkWUPPwsT6fJuyXOJ" class="nav-item pivot-tab active" data-view="shelf" id="navShelf" title="书架 (Ctrl+1)">书架</button>
     <button class="nav-item pivot-tab" data-view="rss" id="navRss" title="订阅 (Ctrl+2)">订阅</button>
-    <button class="pivot-tab" id="btnSettings" title="设置 (Ctrl+,)">设置</button>
+    <button class="nav-item pivot-tab" data-view="settings" id="btnSettings" title="设置 (Ctrl+3 / Ctrl+,)">设置</button>
   </nav>
   <div class="top-right">
     <button class="tb" id="btnCommand" title="命令面板 (Ctrl+K)"><svg class="ico"><use href="#i-command"/></svg><span class="lbl">命令面板</span></button>
@@ -267,6 +267,15 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
         </span>
       </div>
       <div class="rss-status" id="rssStatus"></div>
+      <div class="page-bar rss-page-bar" id="rssPageBar">
+        <div class="page-meta" id="rssPageMeta">今日头条 · 更新于 3 分钟前 · 186 篇未读</div>
+        <div class="page-cmds">
+          <button class="pb-cmd" id="pbRssRefresh" type="button" title="刷新全部订阅"><svg class="ico sm"><use href="#i-refresh"/></svg><span>刷新</span></button>
+          <button class="pb-cmd" id="pbRssAdd" type="button" title="添加订阅源"><svg class="ico sm"><use href="#i-plus"/></svg><span>添加</span></button>
+          <button class="pb-cmd" id="pbRssManage" type="button" title="管理分类与订阅源"><svg class="ico sm"><use href="#i-list"/></svg><span>管理</span></button>
+          <button class="pb-cmd" id="pbRssTranslate" type="button" title="翻译当前文章"><svg class="ico sm"><use href="#i-translate"/></svg><span>翻译</span></button>
+        </div>
+      </div>
       <!-- 新闻首页：5 条大图头条 + 次条网格 + 最新流；有筛选时自动退回下方列表 -->
       <div id="rssFrontPage" hidden></div>
       <div class="rss-list" id="rssList"></div>
@@ -281,31 +290,13 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
   <div class="rss-manage-backdrop" id="rssManageBackdrop" hidden></div>
 </main>
 
-<!-- ===================== Windows 10 风格底部 App Bar ===================== -->
-<footer id="appbar" aria-label="操作栏">
-  <div class="ab-group ab-shelf">
-    <button class="ab-btn" id="abDiscover" type="button" title="书库"><svg class="ico sm"><use href="#i-discover"/></svg><span>书库</span></button>
-    <button class="ab-btn" id="abImport" type="button" title="导入本地书籍"><svg class="ico sm"><use href="#i-import"/></svg><span>导入</span></button>
-    <button class="ab-btn" id="abBadges" type="button" title="我的勋章"><svg class="ico sm"><use href="#i-book"/></svg><span>勋章</span></button>
-    <button class="ab-btn" id="abSearch" type="button" title="搜索 / 命令面板"><svg class="ico sm"><use href="#i-search"/></svg><span>搜索</span></button>
-  </div>
-  <div class="ab-group ab-rss">
-    <button class="ab-btn" id="abRssRefresh" type="button" title="刷新全部订阅"><svg class="ico sm"><use href="#i-refresh"/></svg><span>刷新</span></button>
-    <button class="ab-btn" id="abRssAdd" type="button" title="添加订阅源"><svg class="ico sm"><use href="#i-plus"/></svg><span>添加</span></button>
-    <button class="ab-btn" id="abRssManage" type="button" title="管理分类与订阅源"><svg class="ico sm"><use href="#i-settings"/></svg><span>分类</span></button>
-    <button class="ab-btn" id="abRssTranslate" type="button" title="翻译当前文章"><svg class="ico sm"><use href="#i-translate"/></svg><span>翻译</span></button>
-  </div>
-  <div class="ab-right">
-    <span class="ab-status" id="abStatus">Windows Phone 动态磁贴</span>
-    <button class="ab-btn" id="abMore" type="button" title="命令面板"><svg class="ico sm"><use href="#i-command"/></svg><span>更多</span></button>
-  </div>
-</footer>
-
 <!--pnid:HRB3G8RjTrxCikPgZJZiLs--><!-- ===================== 对话框 ===================== -->
 <div data-page-node-id="YKjZIb53XnmU95K3apI1J9" class="modal-mask" hidden id="modalMask"></div>
 
-<div data-page-node-id="UckUkIEOsxAsBw9uszhMFw" class="dialog" hidden id="dlgSettings">
-  <div data-page-node-id="cbb7eAHHdlaF1YFYI2XwK7" class="dlg-head"><strong>设置</strong><button data-page-node-id="mhqi9iWLLEiW7ESWtmbaUQ" class="tb sq" data-close>×</button></div>
+<main class="view" id="view-settings">
+  <div class="page-bar" id="settingsPageBar">
+    <div class="page-meta">阅读排版 · 界面与窗口 · AI 翻译 · 语音朗读</div>
+  </div>
   <div id="settingsTabs">
     <button data-pane="reading" class="active">阅读排版</button>
     <button data-pane="window">界面与窗口</button>
@@ -400,8 +391,7 @@ body[data-ui="dark"] .splash-quote{color:#BBB}
     </div>
 
   </div>
-  <div data-page-node-id="gXdT3FFGxYR4uHdgwfDJV8" class="dlg-foot"><button data-page-node-id="pCqtG5yFOSEMVoH5lPA7ag" class="btn primary" data-close>完成</button></div>
-</div>
+</main>
 
 <div data-page-node-id="z7Kaoqj8ChvuQNi4ooYtBE" class="dialog" hidden id="dlgNote">
   <div data-page-node-id="xbmcDVFlvrvLXXSFfbCR9e" class="dlg-head"><strong data-page-node-id="KT4p6kauaua050f6KirrFC" id="noteDlgTitle"><!--pnid:B9U3s2csN3xILbKSbzHxtm-->写笔记</strong><button data-page-node-id="j8SwdmUd8DlHzqHKX7R9mP" class="tb sq" data-close><!--pnid:2AT9nWJ3EdfuoNc0p4saaU-->×</button></div>

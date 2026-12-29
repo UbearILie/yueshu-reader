@@ -1,7 +1,11 @@
 package com.latiao.reader.ui.theme
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -23,9 +27,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import kotlin.math.sqrt
+
+/**
+ * 全局无涟漪 Indication：Metro 的按压反馈是磁贴/按钮自身的压暗与轻微缩小，
+ * 不是 Material 的水波扩散。由 ReaderAppTheme 通过 LocalIndication 提供。
+ * 用 Compose 1.7 的 IndicationNodeFactory API（旧 IndicationInstance 已废弃）。
+ */
+object MetroNoIndication : IndicationNodeFactory {
+    private class NoOpNode : Modifier.Node()
+
+    override fun create(interactionSource: InteractionSource): DelegatableNode = NoOpNode()
+
+    override fun equals(other: Any?): Boolean = other === this
+    override fun hashCode(): Int = System.identityHashCode(this)
+}
 
 /**
  * 全 App 统一的「按压体积变化」：按下时按 spring 缩小，松开带一点回弹地弹回原尺寸。
@@ -41,12 +60,12 @@ import kotlin.math.sqrt
 @Composable
 fun Modifier.pressBounce(
     enabled: Boolean = true,
-    scaleDown: Float = 0.94f
+    scaleDown: Float = 0.97f
 ): Modifier {
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (enabled && pressed) scaleDown else 1f,
-        animationSpec = spring<Float>(dampingRatio = 0.42f, stiffness = 900f),
+        animationSpec = tween(durationMillis = if (enabled && pressed) 90 else 160, easing = FastOutSlowInEasing),
         label = "pressBounce"
     )
     return this
@@ -92,28 +111,42 @@ fun Modifier.bouncyClickable(
     enabled: Boolean = true,
     onClickLabel: String? = null,
     role: Role? = null,
-    scaleDown: Float = 0.94f,
+    scaleDown: Float = 0.97f,
     onClick: () -> Unit
-): Modifier = this
-    .pressBounce(enabled, scaleDown)
-    .clickable(
-        enabled = enabled,
-        onClickLabel = onClickLabel,
-        role = role,
-        onClick = onClick
-    )
+): Modifier {
+    val source = remember { MutableInteractionSource() }
+    return this
+        .pressBounce(enabled, scaleDown)
+        .clickable(
+            interactionSource = source,
+            indication = null,
+            enabled = enabled,
+            onClickLabel = onClickLabel,
+            role = role,
+            onClick = onClick
+        )
+}
 
 /** 带弹性体积反馈的 combinedClickable（书架卡片的长按删除等）。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.bouncyCombinedClickable(
     enabled: Boolean = true,
-    scaleDown: Float = 0.94f,
+    scaleDown: Float = 0.97f,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
-): Modifier = this
-    .pressBounce(enabled, scaleDown)
-    .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+): Modifier {
+    val source = remember { MutableInteractionSource() }
+    return this
+        .pressBounce(enabled, scaleDown)
+        .combinedClickable(
+            interactionSource = source,
+            indication = null,
+            enabled = enabled,
+            onLongClick = onLongClick,
+            onClick = onClick
+        )
+}
 
 /** IconButton 包装：保持原有调用参数，只多一层按压体积变化。 */
 @Composable

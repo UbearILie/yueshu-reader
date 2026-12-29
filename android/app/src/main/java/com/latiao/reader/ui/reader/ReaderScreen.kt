@@ -93,6 +93,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -102,7 +104,7 @@ import com.latiao.reader.model.Block
 import com.latiao.reader.model.BookType
 import com.latiao.reader.model.TocEntry
 import com.latiao.reader.ui.note.NoteEditorDialog
-import com.latiao.reader.ui.settings.SettingsSheet
+import com.latiao.reader.ui.settings.SettingsPage
 import com.latiao.reader.ui.settings.fontFamilyOf
 import com.latiao.reader.ui.theme.ReaderPalette
 import com.latiao.reader.ui.theme.paletteOf
@@ -630,7 +632,15 @@ fun ReaderScreen(
     }
 
     if (showSettings) {
-        SettingsSheet(settings = app.settings, onDismiss = { showSettings = false })
+        // v3.3：阅读设置改为全屏覆盖页（不是底部弹层）；关闭后回到原阅读位置
+        Dialog(
+            onDismissRequest = { showSettings = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(Modifier.fillMaxSize().background(palette.background)) {
+                SettingsPage(settings = app.settings, modifier = Modifier.fillMaxSize())
+            }
+        }
     }
 
     if (showNoteEditor) {

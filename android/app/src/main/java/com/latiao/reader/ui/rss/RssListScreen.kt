@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -27,7 +29,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -82,6 +88,9 @@ import com.latiao.reader.ui.theme.MetroPivotHeader
 import com.latiao.reader.ui.theme.MetroSquareButton
 import com.latiao.reader.ui.theme.PressIconButton
 import com.latiao.reader.ui.theme.PressTextButton
+import com.latiao.reader.ui.common.MetroCmd
+import com.latiao.reader.ui.common.MetroPageBar
+import com.latiao.reader.ui.common.MetroStatusMessage
 import com.latiao.reader.ui.theme.bouncyClickable
 import java.util.Locale
 
@@ -90,7 +99,8 @@ import java.util.Locale
 fun RssListScreen(
     vm: RssViewModel,
     onOpenArticle: (Long) -> Unit,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onOpenManager: () -> Unit = {}
 ) {
     val feeds by vm.feeds.collectAsState()
     val articles by vm.articles.collectAsState()
@@ -101,11 +111,7 @@ fun RssListScreen(
     val prefs by vm.prefs.collectAsState()
     val ui by vm.ui.collectAsState()
     val c = LocalMetroColors.current
-    val snackbar = remember { SnackbarHostState() }
-
-    LaunchedEffect(ui.toast) {
-        ui.toast?.let { snackbar.showSnackbar(it); vm.consumeToast() }
-    }
+    var localToast by remember { mutableStateOf<String?>(null) }
 
     // 自动刷新：进入 RSS 页、以及从后台回到前台时各判定一次（静默、内部去重）
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -137,40 +143,25 @@ fun RssListScreen(
         articles.filter { !it.read }.groupingBy { it.feedId }.eachCount()
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .background(c.background)
-        ) {
-            MetroPivotHeader(
-                title = "订阅",
-                nextTitle = "设置",
-                onNext = onOpenSettings,
-                trailing = {
-                    if (ui.refreshing) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                    } else {
-                        MetroSquareButton(
-                            icon = Icons.Default.Refresh,
-                            contentDescription = "刷新全部",
-                            onClick = vm::refresh,
-                            size = 36.dp
-                        )
-                        Spacer(Modifier.width(2.dp))
-                    }
-                    MetroSquareButton(
-                        icon = Icons.Default.Add,
-                        contentDescription = "订阅与分类管理",
-                        onClick = vm::openFeedManager,
-                        size = 36.dp
-                    )
-                }
+    val metaText = when {
+        recommendedOnly -> "★ 推荐 · ${articles.size} 篇"
+        selectedFeedName != null -> "$selectedFeedName · ${articles.size} 篇"
+        selectedCategoryName != null -> "$selectedCategoryName · ${articles.size} 篇"
+        else -> "今日头条 · ${articles.size} 篇"
+    }
+
+    Box(Modifier.fillMaxSize().background(c.background)) {
+        Column(Modifier.fillMaxSize()) {
+            MetroPageBar(
+                meta = if (ui.refreshing) "正在刷新 · ${ui.refreshProgress.ifBlank { "…" }}" else metaText,
+                primary = listOf(
+                    MetroCmd(Icons.Default.Refresh, "刷新") { vm.refresh() },
+                    MetroCmd(Icons.Default.Menu, "管理") { onOpenManager() }
+                ),
+                more = listOf(
+                    MetroCmd(Icons.Default.Add, "添加订阅源") { onOpenManager() },
+                    MetroCmd(Icons.Default.Translate, "翻译当前文章") { localToast = "请先打开一篇文章，再在文章页翻译" }
+                )
             )
 
             // 第一排：分类 —— 一行文字（选中白 / 粗，未选灰），不再是两排小方块
@@ -192,21 +183,6 @@ fun RssListScreen(
                         vm.selectCategory(if (selectedCategory == cat.id) null else cat.id)
                     }
                 }
-                PivotTextChip("＋ 管理", false) { vm.openFeedManager() }
-            }
-
-            // 第二排：订阅源 —— 更小号的文字行，选了分类时只列该分类下的源
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FeedTextChip("全部源", selected == 0L) { vm.selectFeed(0L) }
-                visibleFeeds.forEach { f ->
-                    FeedTextChip(f.title + if (f.recommended) " ★" else "", selected == f.id) { vm.selectFeed(f.id) }
-                }
             }
 
             if (selectedCategoryName != null) {
@@ -220,7 +196,7 @@ fun RssListScreen(
             }
 
             if (ui.refreshing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Box(Modifier.fillMaxWidth().height(2.dp).background(c.accent))
                 Text(
                     ui.refreshProgress,
                     style = MaterialTheme.typography.labelSmall,
@@ -244,8 +220,8 @@ fun RssListScreen(
                         Text(tip, style = MaterialTheme.typography.titleMedium, color = c.text)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            if (feeds.isEmpty()) "点右上角 ＋ 添加 RSS 地址"
-                            else "点右上角刷新按钮拉取最新文章",
+                            if (feeds.isEmpty()) "点上方「管理」→ 添加订阅源，填 RSS 地址"
+                            else "点上方「刷新」拉取最新文章",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.muted
                         )
@@ -348,16 +324,36 @@ fun RssListScreen(
                 }
             }
         }
-    }
 
-    if (vm.showFeedManager) {
-        ModalBottomSheet(onDismissRequest = vm::closeFeedManager) {
-            FeedManager(
-                vm = vm,
-                feeds = feeds,
-                categories = categories
-            )
+        // 平色状态条（替代 Snackbar）
+        MetroStatusMessage(
+            text = ui.toast ?: localToast,
+            onConsume = {
+                if (ui.toast != null) vm.consumeToast() else localToast = null
+            },
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+        )
+    }
+}
+
+/** 订阅与分类管理：全屏二级页（右侧滑入、返回滑出），不再用 ModalBottomSheet */
+@Composable
+fun RssManagerScreen(vm: RssViewModel, onBack: () -> Unit) {
+    val feeds by vm.feeds.collectAsState()
+    val categories by vm.categories.collectAsState()
+    val c = LocalMetroColors.current
+    BackHandler { onBack() }
+    Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).bouncyClickable(scaleDown = 0.94f, onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = c.text)
+            }
+            Text("订阅与分类管理", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         }
+        FeedManager(vm = vm, feeds = feeds, categories = categories)
     }
 }
 
@@ -369,7 +365,7 @@ private fun PivotTextChip(text: String, selected: Boolean, onClick: () -> Unit) 
         text,
         color = if (selected) c.text else c.muted,
         fontSize = 19.sp,
-        fontWeight = if (selected) FontWeight.Medium else FontWeight.Light,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         maxLines = 1,
         modifier = Modifier
             .bouncyClickable(onClick = onClick)
@@ -403,11 +399,11 @@ private fun RssSectionHead(title: String, trailing: String) {
         Text(
             title,
             color = c.text,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Light,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f)
         )
-        Text(trailing, color = c.muted, fontSize = 11.sp, maxLines = 1)
+        Text(trailing, color = c.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -438,7 +434,7 @@ private fun HeadlineFlipTile(
             RemoteImage(
                 url = a.imageUrl,
                 placeholderColor = categoryColorOf(a.feedId),
-                placeholderLabel = category,
+                placeholderLabel = "",
                 modifier = Modifier.fillMaxSize(),
                 contentDescription = a.title
             )
@@ -451,8 +447,8 @@ private fun HeadlineFlipTile(
                     (if (recommendedOf(a.feedId)) "★ " else "") + category,
                     color = Color.White.copy(alpha = 0.92f),
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 1.sp
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
                 )
                 if (a.translatedText.isNotBlank()) {
                     Spacer(Modifier.width(6.dp))
@@ -466,9 +462,9 @@ private fun HeadlineFlipTile(
                     a.title,
                     color = Color.White,
                     fontSize = 24.sp,
-                    lineHeight = 30.sp,
-                    fontWeight = FontWeight.Light,
-                    maxLines = 3,
+                    lineHeight = 31.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(5.dp))
@@ -505,7 +501,7 @@ private fun SourceTile(feed: RssFeed, latest: RssArticle?, unread: Int, onClick:
             RemoteImage(
                 url = latest.imageUrl,
                 placeholderColor = color,
-                placeholderLabel = feed.category.ifBlank { "未分类" },
+                placeholderLabel = "",
                 modifier = Modifier.fillMaxSize(),
                 contentDescription = feed.title
             )
@@ -543,7 +539,7 @@ private fun SourceTile(feed: RssFeed, latest: RssArticle?, unread: Int, onClick:
                 color = Color.White,
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
-                fontWeight = FontWeight.Light,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 9.dp)
@@ -574,7 +570,7 @@ private fun ArticleWideTile(
         RemoteImage(
             url = article.imageUrl,
             placeholderColor = categoryColor,
-            placeholderLabel = category,
+            placeholderLabel = "",
             modifier = Modifier.fillMaxSize(),
             contentDescription = article.title
         )
@@ -606,15 +602,16 @@ private fun ArticleWideTile(
                 color = Color.White,
                 fontSize = 18.sp,
                 lineHeight = 23.sp,
-                fontWeight = FontWeight.Light,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 listOf(feedTitle, formatTime(article.publishedAt)).filter { it.isNotBlank() }.joinToString("  ·  "),
-                color = Color.White.copy(alpha = 0.8f),
+                color = Color.White.copy(alpha = 0.86f),
                 fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

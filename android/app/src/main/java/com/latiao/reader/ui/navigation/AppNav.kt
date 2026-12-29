@@ -1,14 +1,13 @@
 package com.latiao.reader.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.RssFeed
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,36 +26,38 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.latiao.reader.ReaderApplication
+import com.latiao.reader.model.Book
 import com.latiao.reader.ui.badges.BadgeScreen
 import com.latiao.reader.ui.bookmark.BookmarkScreen
 import com.latiao.reader.ui.note.NoteScreen
 import com.latiao.reader.ui.rss.RssArticleScreen
 import com.latiao.reader.ui.rss.RssArticleViewModelFactory
 import com.latiao.reader.ui.rss.RssListScreen
+import com.latiao.reader.ui.rss.RssManagerScreen
 import com.latiao.reader.ui.rss.RssViewModel
 import com.latiao.reader.ui.reader.ReaderScreen
 import com.latiao.reader.ui.reader.ReaderViewModel
 import com.latiao.reader.ui.reader.readerViewModel
-import com.latiao.reader.ui.settings.SettingsSheet
+import com.latiao.reader.ui.search.SearchScreen
+import com.latiao.reader.ui.settings.SettingsPage
 import com.latiao.reader.ui.shelf.ShelfScreen
 import com.latiao.reader.ui.shelf.ShelfViewModel
 import com.latiao.reader.ui.theme.LocalMetroColors
-import com.latiao.reader.ui.theme.MetroBottomBar
-import com.latiao.reader.ui.theme.MetroTab
+import com.latiao.reader.ui.theme.MetroPivotStrip
 import com.latiao.reader.util.MotivationManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * 导航骨架（v1.8.0 Metro 单手操作改版）：
- * - 书架 / 书城 / RSS / 设置四个主入口**全部下移到底栏**，拇指可达；
- * - 底栏只在三个主页面出现，阅读页 / 文章页 / 书签 / 笔记保持沉浸式全屏；
- * - startDestination 固定为书架，「自动打开上次阅读」改成启动后的一次性跳转，
- *   这样底栏的根始终是书架，切页与返回键行为都稳定。
+ * 导航骨架（v3.3 · WP10 Pivot 化）：
+ * - 顶层不再用底部导航条，而是「书架 / 订阅 / 设置」三个 Pivot 页在同一横向轨道上左右滑动，
+ *   顶部大字标题条跟手平移、点标题跳页；
+ * - 二级页（书库 / 搜索 / 阅读 / 文章 / 书签 / 笔记 / 勋章）压栈覆盖在 Pivot 之上；
+ * - 返回键语义（D1）：从 订阅/设置 先回书架，再按一次退出；二级页返回回来源页；
+ * - startDestination 固定为 Pivot，「自动打开上次阅读」是启动后的一次性跳转。
  */
 @Composable
 fun AppNav() {
@@ -64,37 +66,7 @@ fun AppNav() {
     val navController = rememberNavController()
     val metro = LocalMetroColors.current
 
-    val backEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backEntry?.destination?.route
-    // v3.0.0：书库收进书架，作为书架的次级页面；底栏只保留 书架 / RSS / 设置 三个主入口
-    val mainRoutes = setOf(Route.SHELF, Route.RSS)
-    val showBottomBar = currentRoute in mainRoutes
-
-    /** 设置是底栏第 3 项，但它是动作（弹面板）不是页面 */
-    var showSettings by remember { mutableStateOf(false) }
-
-    val tabs = remember {
-        listOf(
-            MetroTab(Route.SHELF, "书架", Icons.AutoMirrored.Filled.MenuBook),
-            MetroTab(Route.RSS, "RSS", Icons.Default.RssFeed),
-            MetroTab("settings", "设置", Icons.Default.Settings)
-        )
-    }
-
-    fun selectTab(key: String) {
-        if (key == "settings") {
-            showSettings = true
-            return
-        }
-        if (key == currentRoute) return
-        navController.navigate(key) {
-            popUpTo(Route.SHELF) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-
-    // 启动项的判定放在首帧之后，NavHost 先以书架出图，避免白屏等数据
+    // 启动项的判定放在首帧之后，NavHost 先以 Pivot（书架）出图，避免白屏等数据
     LaunchedEffect(Unit) {
         val prefs = app.settings.prefs.first()
         val fromNotif = app.openRequests.value.takeIf { it > 0 }
@@ -141,110 +113,163 @@ fun AppNav() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(metro.background)) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            NavHost(navController = navController, startDestination = Route.SHELF) {
+    Box(modifier = Modifier.fillMaxSize().background(metro.background)) {
+        NavHost(navController = navController, startDestination = Route.PIVOT) {
 
-                composable(Route.SHELF) {
-                    val vm: ShelfViewModel = viewModel()
-                    ShelfScreen(
-                        vm = vm,
-                        onOpenBook = { book -> navController.navigate(Route.reader(book.id)) },
-                        onOpenSettings = { showSettings = true },
-                        onOpenBadges = { navController.navigate(Route.BADGES) },
-                        onOpenDiscover = { navController.navigate(Route.DISCOVER) },
-                        onOpenRss = { selectTab(Route.RSS) }
-                    )
-                }
+            composable(Route.PIVOT) {
+                PivotHost(
+                    app = app,
+                    onOpenBook = { book -> navController.navigate(Route.reader(book.id)) },
+                    onOpenArticle = { id -> navController.navigate(Route.rssArticle(id)) },
+                    onOpenSearch = { navController.navigate(Route.SEARCH) },
+                    onOpenBadges = { navController.navigate(Route.BADGES) },
+                    onOpenDiscover = { navController.navigate(Route.DISCOVER) }
+                )
+            }
 
-                composable(Route.DISCOVER) {
-                    val vm: com.latiao.reader.ui.discover.DiscoverViewModel =
-                        viewModel(factory = com.latiao.reader.ui.discover.DiscoverViewModelFactory(app.opds))
-                    val downloads by app.opds.downloads.collectAsState()
-                    com.latiao.reader.ui.discover.DiscoverScreen(
-                        vm = vm,
-                        downloads = downloads,
-                        onBack = { navController.popBackStack() },
-                        onOpenBook = { bookId -> navController.navigate(Route.reader(bookId)) }
-                    )
-                }
+            composable(Route.DISCOVER) {
+                val vm: com.latiao.reader.ui.discover.DiscoverViewModel =
+                    viewModel(factory = com.latiao.reader.ui.discover.DiscoverViewModelFactory(app.opds))
+                val downloads by app.opds.downloads.collectAsState()
+                com.latiao.reader.ui.discover.DiscoverScreen(
+                    vm = vm,
+                    downloads = downloads,
+                    onBack = { navController.popBackStack() },
+                    onOpenBook = { bookId -> navController.navigate(Route.reader(bookId)) }
+                )
+            }
 
-                composable(Route.RSS) {
-                    val vm: RssViewModel = viewModel()
-                    RssListScreen(
-                        vm = vm,
-                        onOpenArticle = { id -> navController.navigate(Route.rssArticle(id)) },
-                        onOpenSettings = { showSettings = true }
-                    )
-                }
+            composable(
+                route = Route.RSS_ARTICLE,
+                arguments = listOf(navArgument("articleId") { type = NavType.LongType })
+            ) { entry ->
+                val articleId = entry.arguments?.getLong("articleId") ?: 0L
+                val vm: com.latiao.reader.ui.rss.RssArticleViewModel = viewModel(
+                    factory = RssArticleViewModelFactory(app, articleId)
+                )
+                RssArticleScreen(vm = vm, onBack = { navController.popBackStack() })
+            }
 
-                composable(
-                    route = Route.RSS_ARTICLE,
-                    arguments = listOf(navArgument("articleId") { type = NavType.LongType })
-                ) { entry ->
-                    val articleId = entry.arguments?.getLong("articleId") ?: 0L
-                    val vm: com.latiao.reader.ui.rss.RssArticleViewModel = viewModel(
-                        factory = RssArticleViewModelFactory(app, articleId)
-                    )
-                    RssArticleScreen(vm = vm, onBack = { navController.popBackStack() })
-                }
+            composable(Route.BADGES) {
+                BadgeScreen(onBack = { navController.popBackStack() })
+            }
 
-                composable(Route.BADGES) {
-                    BadgeScreen(onBack = { navController.popBackStack() })
-                }
-
-                composable(
-                    route = Route.READER,
-                    arguments = listOf(navArgument("bookId") { type = NavType.LongType })
-                ) { entry ->
-                    val bookId = entry.arguments?.getLong("bookId") ?: 0L
-                    val vm: ReaderViewModel = readerViewModel(bookId)
-                    ReaderScreen(
-                        vm = vm,
-                        onBack = {
-                            if (!navController.popBackStack()) navController.navigate(Route.SHELF)
-                        },
-                        onOpenBookmarks = { navController.navigate(Route.bookmarks(bookId)) },
-                        onOpenNotes = { navController.navigate(Route.notes(bookId)) },
-                        onOpenShelf = {
-                            navController.navigate(Route.SHELF) {
-                                popUpTo(Route.SHELF) { inclusive = false }
-                                launchSingleTop = true
-                            }
+            composable(
+                route = Route.READER,
+                arguments = listOf(navArgument("bookId") { type = NavType.LongType })
+            ) { entry ->
+                val bookId = entry.arguments?.getLong("bookId") ?: 0L
+                val vm: ReaderViewModel = readerViewModel(bookId)
+                ReaderScreen(
+                    vm = vm,
+                    onBack = {
+                        if (!navController.popBackStack()) navController.navigate(Route.PIVOT)
+                    },
+                    onOpenBookmarks = { navController.navigate(Route.bookmarks(bookId)) },
+                    onOpenNotes = { navController.navigate(Route.notes(bookId)) },
+                    onOpenShelf = {
+                        navController.navigate(Route.PIVOT) {
+                            popUpTo(Route.PIVOT) { inclusive = false }
+                            launchSingleTop = true
                         }
+                    }
+                )
+            }
+
+            composable(
+                route = Route.BOOKMARKS,
+                arguments = listOf(navArgument("bookId") { type = NavType.LongType })
+            ) { entry ->
+                val bookId = entry.arguments?.getLong("bookId") ?: 0L
+                val vm: ReaderViewModel = readerViewModel(bookId)
+                BookmarkScreen(vm = vm, onBack = { navController.popBackStack() })
+            }
+
+            composable(
+                route = Route.NOTES,
+                arguments = listOf(navArgument("bookId") { type = NavType.LongType })
+            ) { entry ->
+                val bookId = entry.arguments?.getLong("bookId") ?: 0L
+                val vm: ReaderViewModel = readerViewModel(bookId)
+                NoteScreen(vm = vm, onBack = { navController.popBackStack() })
+            }
+
+            composable(Route.SEARCH) {
+                SearchScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() },
+                    onOpenBook = { book -> navController.navigate(Route.reader(book.id)) },
+                    onOpenArticle = { article -> navController.navigate(Route.rssArticle(article.id)) }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 顶层 Pivot：书架 / 订阅 / 设置 三页横向滑动 + 顶部大字标题条。
+ * 订阅页的「管理」是全屏覆盖页（与列表共用同一个 RssViewModel）。
+ */
+@Composable
+private fun PivotHost(
+    app: ReaderApplication,
+    onOpenBook: (Book) -> Unit,
+    onOpenArticle: (Long) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenBadges: () -> Unit,
+    onOpenDiscover: () -> Unit
+) {
+    val c = LocalMetroColors.current
+    val pagerState = rememberPagerState(pageCount = { 3 })
+    val scope = rememberCoroutineScope()
+    var showManager by remember { mutableStateOf(false) }
+
+    val shelfVm: ShelfViewModel = viewModel()
+    val rssVm: RssViewModel = viewModel()
+
+    // D1：从 订阅/设置 返回先回书架；书架页由系统默认处理（退出）。管理页优先关管理页。
+    BackHandler(enabled = showManager) { showManager = false }
+    BackHandler(enabled = !showManager && pagerState.currentPage != 0) {
+        scope.launch { pagerState.animateScrollToPage(0) }
+    }
+
+    Box(Modifier.fillMaxSize().background(c.background)) {
+        Column(Modifier.fillMaxSize()) {
+            MetroPivotStrip(
+                titles = listOf("书架", "订阅", "设置"),
+                currentPage = pagerState.currentPage,
+                offsetFraction = pagerState.currentPageOffsetFraction,
+                onSelect = { page -> scope.launch { pagerState.animateScrollToPage(page) } }
+            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) { page ->
+                when (page) {
+                    0 -> ShelfScreen(
+                        vm = shelfVm,
+                        onOpenBook = onOpenBook,
+                        onOpenSettings = { scope.launch { pagerState.animateScrollToPage(2) } },
+                        onOpenBadges = onOpenBadges,
+                        onOpenDiscover = onOpenDiscover,
+                        onOpenRss = { scope.launch { pagerState.animateScrollToPage(1) } },
+                        onOpenSearch = onOpenSearch
                     )
-                }
-
-                composable(
-                    route = Route.BOOKMARKS,
-                    arguments = listOf(navArgument("bookId") { type = NavType.LongType })
-                ) { entry ->
-                    val bookId = entry.arguments?.getLong("bookId") ?: 0L
-                    val vm: ReaderViewModel = readerViewModel(bookId)
-                    BookmarkScreen(vm = vm, onBack = { navController.popBackStack() })
-                }
-
-                composable(
-                    route = Route.NOTES,
-                    arguments = listOf(navArgument("bookId") { type = NavType.LongType })
-                ) { entry ->
-                    val bookId = entry.arguments?.getLong("bookId") ?: 0L
-                    val vm: ReaderViewModel = readerViewModel(bookId)
-                    NoteScreen(vm = vm, onBack = { navController.popBackStack() })
+                    1 -> RssListScreen(
+                        vm = rssVm,
+                        onOpenArticle = onOpenArticle,
+                        onOpenSettings = { scope.launch { pagerState.animateScrollToPage(2) } },
+                        onOpenManager = { showManager = true }
+                    )
+                    else -> SettingsPage(settings = app.settings, modifier = Modifier.fillMaxSize())
                 }
             }
         }
 
-        if (showBottomBar) {
-            MetroBottomBar(
-                tabs = tabs,
-                currentKey = currentRoute,
-                onSelect = ::selectTab
-            )
+        if (showManager) {
+            Box(Modifier.fillMaxSize().background(c.background)) {
+                RssManagerScreen(vm = rssVm, onBack = { showManager = false })
+            }
         }
-    }
-
-    if (showSettings) {
-        SettingsSheet(settings = app.settings, onDismiss = { showSettings = false })
     }
 }

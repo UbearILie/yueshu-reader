@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,7 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import com.latiao.reader.ui.common.MetroSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -56,6 +58,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
 import android.os.Build
 import com.latiao.reader.ReaderApplication
+import com.latiao.reader.ui.theme.LocalMetroColors
 import com.latiao.reader.ui.theme.isDarkBg
 import com.latiao.reader.ui.theme.label
 import com.latiao.reader.ui.theme.paletteOf
@@ -72,7 +75,8 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
+fun SettingsPage(settings: ReaderSettings, modifier: Modifier = Modifier) {
+    val c = LocalMetroColors.current
     val prefs by settings.prefs.collectAsState(initial = ReaderPrefs())
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -103,14 +107,14 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
     var ttsCacheCount by remember { mutableStateOf(-1) }
     LaunchedEffect(Unit) { ttsCacheCount = app.tts.cacheCount() }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
-        ) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(c.background)
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+    ) {
             Text("阅读设置", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(16.dp))
 
@@ -321,7 +325,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                MetroSwitch(
                     checked = prefs.autoRotate,
                     onCheckedChange = { scope.launch { settings.setAutoRotate(it) } }
                 )
@@ -341,7 +345,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                MetroSwitch(
                     checked = prefs.floatingBall,
                     onCheckedChange = { scope.launch { settings.setFloatingBall(it) } }
                 )
@@ -361,7 +365,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                MetroSwitch(
                     checked = prefs.autoOpenLast,
                     onCheckedChange = { scope.launch { settings.setAutoOpenLast(it) } }
                 )
@@ -376,7 +380,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("阅读时保持屏幕常亮", style = MaterialTheme.typography.bodyMedium)
                 }
-                Switch(
+                MetroSwitch(
                     checked = prefs.keepScreenOn,
                     onCheckedChange = { scope.launch { settings.setKeepScreenOn(it) } }
                 )
@@ -486,7 +490,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                MetroSwitch(
                     checked = prefs.motivationEnabled,
                     onCheckedChange = { on ->
                         scope.launch { settings.setMotivationEnabled(on) }
@@ -510,7 +514,7 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                MetroSwitch(
                     checked = prefs.translateEnabled,
                     onCheckedChange = { scope.launch { settings.setTranslateEnabled(it) } }
                 )
@@ -676,7 +680,6 @@ fun SettingsSheet(settings: ReaderSettings, onDismiss: () -> Unit) {
             }
 
             Spacer(Modifier.height(24.dp))
-        }
     }
 }
 
@@ -691,7 +694,7 @@ private fun VoicePicker(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RectangleShape)
                     .background(if (selectedId == v.id) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceVariant)
                     .bouncyClickable { onSelect(v.id) }

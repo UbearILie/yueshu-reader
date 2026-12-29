@@ -2,6 +2,7 @@ package com.latiao.reader.data.repo
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import com.latiao.reader.data.db.AppDatabase
 import com.latiao.reader.data.db.BookDao
@@ -25,12 +26,14 @@ import com.latiao.reader.util.FileUtils
 import com.latiao.reader.util.ReadingProgressStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import android.content.SharedPreferences
 
 /** 书架 / 阅读内容的唯一入口。所有磁盘与数据库操作都切换至 Dispatchers.IO。 */
 class BookRepository(context: Context) {
@@ -50,9 +53,60 @@ class BookRepository(context: Context) {
     /** 进度即时镜像：独立于 Room，不升版本、不新增实体字段 */
     private val progressStore = ReadingProgressStore(appContext)
 
-    val books: Flow<List<Book>> = bookDao.observeAll().map { entities ->
-        entities.map { it.toModel() }
+    /** 旧版生成的假封面识别结果（只存 SharedPreferences，不升 Room、不改实体字段） */
+    private val coverFlags: SharedPreferences =
+        appContext.getSharedPreferences("reader_cover_flags", Context.MODE_PRIVATE)
+
+    /**
+     * 给实体标注 coverGenerated：旧的 generateCover 生成封面（360×520 且与重新生成的位图逐像素一致）
+     * 与无封面书都归为「无真实封面」，磁贴层会画纯色文字磁贴；新导入无封面不再生成封面文件。
+     * 结果缓存进 SharedPreferences；新书首次出现时在 IO 线程比对一次。
+     */
+    private fun classifyCovers(entities: List<BookEntity>): Set<Long> {
+        val checked = coverFlags.getStringSet("checked", emptySet())?.toMutableSet() ?: mutableSetOf()
+        val generated = coverFlags.getStringSet("generated", emptySet())?.toMutableSet() ?: mutableSetOf()
+        var dirty = false
+        for (e in entities) {
+            val key = e.id.toString()
+            if (key in checked) continue
+            dirty = true
+            checked.add(key)
+            val path = e.coverPath
+            if (path.isNullOrBlank()) {
+                generated.add(key)
+                continue
+            }
+            var isGen = false
+            try {
+                val bmp = BitmapFactory.decodeFile(path)
+                if (bmp == null) {
+                    isGen = true
+                } else if (bmp.width == 360 && bmp.height == 520) {
+                    val type = runCatching { BookType.valueOf(e.type) }.getOrDefault(BookType.EPUB)
+                    val probe = FileUtils.generateCover(e.title, e.author, type)
+                    isGen = probe.sameAs(bmp)
+                    if (!probe.isRecycled) probe.recycle()
+                }
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            } catch (_: Throwable) {
+                // 文件损坏或不可读时按无真实封面处理
+                isGen = true
+            }
+            if (isGen) generated.add(key) else generated.remove(key)
+        }
+        if (dirty) {
+            coverFlags.edit()
+                .putStringSet("checked", checked)
+                .putStringSet("generated", generated)
+                .apply()
+        }
+        return generated.mapNotNull { it.toLongOrNull() }.toSet()
     }
+
+    val books: Flow<List<Book>> = bookDao.observeAll().map { entities ->
+        val gen = classifyCovers(entities)
+        entities.map { it.toModel().copy(coverGenerated = it.id in gen) }
+    }.flowOn(Dispatchers.IO)
 
     // ------------------------------------------------------------------ 书架
 
@@ -120,9 +174,13 @@ class BookRepository(context: Context) {
             filePath = file.absolutePath
         ).toEntity()
         val id = bookDao.insert(entity)
-        val bitmap = cover ?: FileUtils.generateCover(title, author, type)
-        val coverPath = FileUtils.saveCover(appContext, id, bitmap)
-        val saved = entity.copy(id = id, coverPath = coverPath)
+        // 没有真实封面就留空，磁贴层画纯色文字磁贴，不再生成带书名的假封面（避免与磁贴文字重叠）
+        val saved = if (cover != null) {
+            val coverPath = FileUtils.saveCover(appContext, id, cover)
+            entity.copy(id = id, coverPath = coverPath)
+        } else {
+            entity.copy(id = id, coverPath = null)
+        }
         bookDao.update(saved)
         saved.toModel()
     }

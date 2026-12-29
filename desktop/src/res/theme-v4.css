@@ -563,3 +563,121 @@ body[data-ui="light"] .ab-btn:hover { background: rgba(0, 0, 0, .07); }
   .fp-latest { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ab-status { display: none; }
 }
+
+
+/* ==========================================================================
+   v3.3 · WP10 原型 r2 落地：无底部栏 / 三 Pivot 页 / 页面命令行 / 字重 r2
+   ========================================================================== */
+:root { --appbar-h: 0px; }
+#appbar { display: none !important; }
+
+/* ---------- 顶栏与 Pivot 页 ---------- */
+.brand-name { font-weight: 700; letter-spacing: .12em; }
+.pivot-tab { transition: color .18s ease; }
+.pivot-tab.active { color: var(--m-fg); }
+.view { will-change: transform; }
+body.pivot-dragging { cursor: grabbing; user-select: none; }
+body.pivot-dragging .view.active { transition: none !important; }
+
+/* ---------- 页面命令行（取代底部 App Bar） ---------- */
+.page-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; margin: 0 0 10px; }
+.pv-m .page-bar { min-height: 42px; }
+.page-meta { font-size: 15px; font-weight: 500; color: var(--m-muted); letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.page-cmds { display: flex; align-items: center; gap: 4px; flex: none; }
+.pb-cmd { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; background: transparent; border: 0; color: var(--m-muted); font-size: 13px; font-weight: 600; letter-spacing: .2px; cursor: pointer; white-space: nowrap; }
+.pb-cmd .ico { width: 16px; height: 16px; }
+.pb-cmd:hover { background: var(--m-hover); color: var(--m-fg); }
+
+/* 书架页：原来的 .shelf-head 就是页面命令行 */
+#view-shelf { padding: 2px 48px 56px; }
+.shelf-head, .shelf-head > div:first-child { display: flex; align-items: center; min-width: 0; }
+.shelf-head { justify-content: space-between; gap: 16px; margin: 0 0 12px; min-height: 34px; flex-wrap: nowrap; }
+.shelf-head h1 { display: none; }
+.shelf-head .sub { margin: 0; font-size: 15px; font-weight: 500; color: var(--m-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+.shelf-tools input[type=search] { width: 176px; height: 32px; border: 0; border-bottom: 1px solid var(--m-line); border-radius: 0; background: transparent; color: var(--m-fg); padding: 4px 2px; font-size: 13px; font-weight: 500; margin-right: 4px; }
+.shelf-tools input[type=search]:focus { border-bottom-color: var(--accent); outline: none; }
+.shelf-tools .btn { display: inline-flex !important; align-items: center; gap: 6px; height: 32px; padding: 0 10px; background: transparent !important; border: 0 !important; color: var(--m-muted) !important; font-size: 13px; font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
+.shelf-tools .btn:hover { background: var(--m-hover) !important; color: var(--m-fg) !important; }
+.shelf-tools .btn .ico { width: 16px; height: 16px; }
+.shelf-tools .btn kbd { display: none; }
+.shelf-tools .btn.ghost, .shelf-tools .btn.primary { padding: 0 10px; }
+#btnImport, #btnDiscoverShortcut, #btnBadges { display: inline-flex !important; }
+#shelfSearch { display: block; }
+
+/* RSS 页命令行 */
+.rss-page-bar { flex: none; padding: 6px 48px 4px; margin: 0; }
+.rss-main > .page-bar { flex: none; }
+body:not(.rss-article-open) #view-rss .rss-toolbar { display: none; }
+body.rss-article-open .rss-toolbar { padding-top: 2px; }
+.rss-toolbar .reader-book-title { font-weight: 600; }
+.rss-status { padding-top: 2px; }
+.fp-topline { display: none !important; }
+
+/* ---------- 设置：第三个 Pivot 页 ---------- */
+#view-settings { overflow-y: auto; padding: 2px 48px 60px; }
+#view-settings .page-bar { margin: 0 0 10px; }
+#view-settings #settingsTabs { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--m-line); margin: 0 0 16px; padding: 0; }
+#view-settings #settingsTabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--m-muted); padding: 9px 14px; font-size: 14px; font-weight: 600; cursor: pointer; }
+#view-settings #settingsTabs button:hover { color: var(--m-fg); }
+#view-settings #settingsTabs button.active { color: var(--m-fg); border-bottom-color: var(--accent); }
+#view-settings .dlg-body { max-width: 860px; max-height: none !important; overflow: visible !important; height: auto !important; background: var(--m-panel); border: 0; border-radius: 0; padding: 18px 20px 22px; margin: 0; display: block !important; }
+#view-settings .dlg-body .setting-sep:first-child { margin-top: 0; }
+#view-settings .dlg-body .settings-pane { display: none; }
+#view-settings .dlg-body .settings-pane.active { display: block; }
+#view-settings .settings-pane { padding: 0; }
+#view-settings .setting-row label { font-weight: 500; }
+#view-settings .accent-palette { display: flex; flex-wrap: wrap; gap: 12px; max-width: 460px; }
+#view-settings .accent-swatch { width: 34px; height: 34px; border-radius: 0; }
+#view-settings .accent-swatch.on { outline: 3px solid var(--m-fg); outline-offset: 3px; }
+
+/* ---------- 字重阶梯（r2） ---------- */
+.shelf-block-title, .shelf-section-label, .fp-section { font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: .2px; }
+.shelf-all-btn { font-size: 13.5px; font-weight: 600; color: var(--accent); }
+.shelf-col-info-name { font-size: 22px; font-weight: 600; }
+.shelf-col-info-note { font-weight: 500; }
+.tile-label { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: rgba(255, 255, 255, .92); }
+.tile-shade { background: rgba(0, 0, 0, .42); }
+
+.continue-title { top: auto; bottom: 52px; font-size: 38px; line-height: 46px; font-weight: 600; }
+.continue-sub { bottom: 20px; font-size: 13.5px; font-weight: 500; color: rgba(255, 255, 255, .86); }
+.continue-progress-face .continue-percent { top: 44px; font-size: 90px; font-weight: 300; }
+.continue-progress-face .continue-sub { bottom: 62px; font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .94); }
+.continue-progress-face .continue-small { bottom: 24px; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .8); }
+.continue-quote { top: 72px; font-size: 26px; line-height: 38px; font-weight: 500; }
+.continue-note-face .continue-small { bottom: 24px; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .66); }
+.continue-track, .progress-track, .progress-fill { display: none !important; }
+
+.booklist-name { font-size: 18px; line-height: 24px; font-weight: 600; }
+.booklist-stat-face .booklist-big { font-size: 64px; }
+.booklist-note { font-weight: 500; }
+.shelf-col-add { font-weight: 600; }
+
+.book-face-cover .badge { top: 14px; left: 16px; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: rgba(255, 255, 255, .92); }
+.book-face-cover .book-title { left: 16px; right: 16px; bottom: 38px; font-size: 19px; line-height: 25px; font-weight: 600; }
+.book-face-cover .book-progress { left: 16px; right: 16px; bottom: 14px; font-size: 11.5px; font-weight: 500; color: rgba(255, 255, 255, .84); }
+.book-face-nocover .book-title { bottom: 38px; }
+.book-face-nocover .book-progress { bottom: 14px; }
+.book-face-progress .bf-big { top: 38px; font-size: 64px; }
+.book-face-progress .bf-title { bottom: 46px; font-size: 15px; font-weight: 600; }
+.book-face-progress .bf-meta { bottom: 22px; font-size: 11.5px; font-weight: 500; color: rgba(255, 255, 255, .82); }
+#view-shelf.list .book-face-cover .book-title { bottom: 34px; font-size: 18px; }
+#view-shelf.list .book-face-cover .book-progress { bottom: 14px; }
+
+.fp-headline-cat { font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+.fp-headline-title { font-size: 38px; line-height: 48px; font-weight: 600; }
+.fp-headline-meta { font-size: 13.5px; font-weight: 500; color: rgba(255, 255, 255, .86); }
+.fp-tile-cat, .fp-row-cat { font-weight: 700; }
+.fp-tile-title { font-size: 22px; line-height: 29px; font-weight: 600; }
+.fp-tile-meta { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .84); }
+.fp-row-title { font-size: 18px; line-height: 23px; font-weight: 600; }
+.fp-row-meta { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, .84); }
+.fp-section em { font-weight: 500; }
+.rss-card-title { font-size: 17px; font-weight: 600; }
+.rss-article-title { font-size: 36px; font-weight: 600; }
+
+@media (max-width: 1080px) {
+  .rss-page-bar { padding-left: 32px; padding-right: 32px; }
+  #view-settings { padding-left: 32px; padding-right: 32px; }
+  .shelf-tools input[type=search] { width: 120px; }
+}

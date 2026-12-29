@@ -38,7 +38,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -59,7 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.latiao.reader.ui.common.MetroSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -478,9 +480,10 @@ private fun BallPanel(
             .fillMaxHeight(0.62f)
             .padding(bottom = bottomInset + 8.dp)
             .padding(horizontal = 8.dp),
-        shape = RoundedCornerShape(18.dp),
-        tonalElevation = 8.dp,
-        shadowElevation = 8.dp
+        shape = RectangleShape,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
     ) {
         Column(
             modifier = Modifier
@@ -570,11 +573,11 @@ private fun BallPanel(
                     Box(
                         modifier = Modifier
                             .size(28.dp)
-                            .clip(CircleShape)
+                            .clip(RectangleShape)
                             .background(palette.background)
                             .then(
-                                if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                else Modifier.border(1.dp, Color.LightGray, CircleShape)
+                                if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RectangleShape)
+                                else Modifier.border(1.dp, Color.LightGray, RectangleShape)
                             )
                             .bouncyClickable { scope.launch { settings.setReaderBg(bg) } },
                         contentAlignment = Alignment.Center
@@ -605,7 +608,7 @@ private fun BallPanel(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                MetroSwitch(
                     checked = prefs.autoRotate,
                     onCheckedChange = { scope.launch { settings.setAutoRotate(it) } }
                 )
@@ -618,7 +621,7 @@ private fun BallPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("显示悬浮球", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(
+                MetroSwitch(
                     checked = prefs.floatingBall,
                     onCheckedChange = { scope.launch { settings.setFloatingBall(it) } }
                 )
@@ -628,7 +631,7 @@ private fun BallPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RectangleShape)
                     .bouncyClickable(onClick = onResetBall)
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -661,7 +664,7 @@ private fun BallTextButton(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RectangleShape)
             .bouncyClickable(onClick = onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -687,7 +690,7 @@ private fun BallIconButton(icon: ImageVector, label: String, onClick: () -> Unit
     Box(
         modifier = Modifier
             .size(32.dp)
-            .clip(CircleShape)
+            .clip(RectangleShape)
             .bouncyClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -705,7 +708,7 @@ private fun BallStepButton(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(34.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RectangleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .bouncyClickable(onClick = onClick),
         contentAlignment = Alignment.Center

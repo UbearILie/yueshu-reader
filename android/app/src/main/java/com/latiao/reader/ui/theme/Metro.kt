@@ -15,6 +15,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.floor
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -25,6 +32,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -159,19 +167,20 @@ val MetroShapes = Shapes(
 
 /** Segoe WP 的替代：系统无衬线 + Light 字重大标题 + 宽字距小标签 */
 fun metroTypography() = Typography(
+    // r2 字重阶梯：只有超大展示字用 Light；标题用 Semibold，小节/标签用 Bold，元信息 Medium
     displayLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Light, fontSize = 52.sp, letterSpacing = (-1).sp),
-    headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Light, fontSize = 36.sp, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Light, fontSize = 28.sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Light, fontSize = 23.sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 20.sp),
-    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 16.sp),
-    titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 14.sp),
+    headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 24.sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 20.sp),
+    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 18.sp),
+    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 20.sp),
+    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
+    titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
     bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 13.sp, letterSpacing = 0.6.sp),
-    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.8.sp),
-    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 1.sp)
+    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.4.sp),
+    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.6.sp),
+    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 0.8.sp)
 )
 
 /** 供 Theme.kt 的 ReaderAppTheme 调用；返回 Metro 化的 Material3 配色 */
@@ -315,6 +324,70 @@ fun MetroPivotHeader(
     }
 }
 
+/**
+ * WP10 Pivot 标题条（移动端）：书架 / 订阅 / 设置 三个大字排成横向条，
+ * 当前页标题停在最左，下一页灰字露在右侧；跟手横向平移，点标题可直接跳页。
+ * currentPage / offsetFraction 直接来自 PagerState。
+ */
+@Composable
+fun MetroPivotStrip(
+    titles: List<String>,
+    currentPage: Int,
+    offsetFraction: Float,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalMetroColors.current
+    val density = LocalDensity.current
+    val widths = remember { mutableStateListOf<Int>().also { list -> titles.forEach { list.add(0) } } }
+    if (widths.size != titles.size) {
+        while (widths.size < titles.size) widths.add(0)
+        while (widths.size > titles.size) widths.removeAt(widths.size - 1)
+    }
+    val gapPx = with(density) { 18.dp.roundToPx() }
+    val leftPx = with(density) { 20.dp.roundToPx() }
+    val topPx = with(density) { 12.dp.roundToPx() }
+    val base = FloatArray(titles.size)
+    base[0] = leftPx.toFloat()
+    for (i in 1 until titles.size) base[i] = base[i - 1] - (widths[i - 1] + gapPx)
+    val pos = (currentPage + offsetFraction).coerceIn(0f, (titles.size - 1).toFloat())
+    val i0 = floor(pos).toInt().coerceIn(0, titles.size - 1)
+    val i1 = (i0 + 1).coerceAtMost(titles.size - 1)
+    val frac = pos - i0
+    val x = (base[i0] + (base[i1] - base[i0]) * frac).toInt()
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .background(c.background)
+            .statusBarsPadding()
+            .height(92.dp)
+            .clipToBounds()
+    ) {
+        Row(
+            modifier = Modifier.offset { IntOffset(x, topPx) },
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            titles.forEachIndexed { i, t ->
+                Text(
+                    t,
+                    color = if (i == currentPage) c.text else c.muted.copy(alpha = 0.55f),
+                    fontSize = 52.sp,
+                    lineHeight = 56.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = (-1).sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .onGloballyPositioned { if (widths[i] != it.size.width) widths[i] = it.size.width }
+                        .bouncyClickable(scaleDown = 0.98f) { onSelect(i) }
+                        .padding(bottom = 4.dp)
+                )
+            }
+        }
+    }
+}
+
 /** 方形图标按钮（Metro 磁贴的最小形态） */
 @Composable
 fun MetroSquareButton(
@@ -371,72 +444,5 @@ fun MetroChip(
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1
         )
-    }
-}
-
-data class MetroTab(val key: String, val label: String, val icon: ImageVector)
-
-/**
- * 底部导航栏：主入口全部下移，拇指可达。
- * 纯色条 + 顶部硬线；选中项用强调色指示条和反色图标，不用圆角胶囊。
- * 背景先于 navigationBarsPadding 绘制，因此会一直铺到系统导航栏下面。
- */
-@Composable
-fun MetroBottomBar(
-    tabs: List<MetroTab>,
-    currentKey: String?,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val c = LocalMetroColors.current
-    Column(modifier = modifier.fillMaxWidth().background(c.bar)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(60.dp)
-                .navigationBarsPadding()
-        ) {
-            tabs.forEach { tab ->
-                val active = tab.key == currentKey
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .bouncyClickable { onSelect(tab.key) }
-                ) {
-                    if (active) {
-                        Box(
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .width(34.dp)
-                                .height(3.dp)
-                                .background(c.accent)
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (active) c.accent else c.muted,
-                            modifier = Modifier.size(21.dp)
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            tab.label,
-                            color = if (active) c.accent else c.muted,
-                            fontSize = 10.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            letterSpacing = 0.4.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
     }
 }

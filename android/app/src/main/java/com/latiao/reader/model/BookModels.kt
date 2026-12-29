@@ -26,8 +26,13 @@ data class Book(
     /** PDF 页码 */
     val pageIndex: Int = 0,
     /** 总进度 0f..1f */
-    val ratio: Float = 0f
-)
+    val ratio: Float = 0f,
+    /** 仅运行时由 BookRepository 标注：coverPath 是旧版 generateCover 生成的假封面（不写库） */
+    val coverGenerated: Boolean = false
+) {
+    /** 是否有可满铺磁贴的真实封面；旧版生成的文字封面不算 */
+    val hasRealCover: Boolean get() = !coverPath.isNullOrBlank() && !coverGenerated
+}
 
 /**
  * 目录条目

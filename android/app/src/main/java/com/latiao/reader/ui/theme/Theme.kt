@@ -1,5 +1,6 @@
 package com.latiao.reader.ui.theme
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -8,7 +9,7 @@ import androidx.compose.ui.graphics.Color
 import com.latiao.reader.util.ReaderBg
 
 /**
- * 全局主题：Metro 化配色 + 全直角形状 + Light 字重排版。
+ * 全局主题：Metro 化配色 + 全直角形状 + 无涟漪 + r2 字重排版。
  * LocalMetroColors 让自定义组件能直接取到强调色 / 磁贴色，不必绕过 MaterialTheme。
  */
 @Composable
@@ -19,7 +20,7 @@ fun ReaderAppTheme(
 ) {
     val accent = MetroPalette.parseHex(accentHex)
     val metro = if (darkTheme) metroDarkColors(accent) else metroLightColors(accent)
-    CompositionLocalProvider(LocalMetroColors provides metro) {
+    CompositionLocalProvider(LocalMetroColors provides metro, LocalIndication provides MetroNoIndication) {
         MaterialTheme(
             colorScheme = MetroColorScheme(metro),
             typography = metroTypography(),
