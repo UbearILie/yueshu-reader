@@ -203,6 +203,38 @@
       if (isElectron) return await E.saveState(obj);
       return await kvPut('state', obj);
     },
+    async saveRssBodiesBatch(items, flush) {
+      if (isElectron) return await E.saveRssBodiesBatch(items, flush);
+      // 非 Electron 环境：按订阅源分组后每个源只读写一次 IndexedDB 包
+      const groups = new Map();
+      for (const it of (items || [])) {
+        const fid = it.feedId || '';
+        if (!groups.has(fid)) groups.set(fid, []);
+        groups.get(fid).push(it);
+      }
+      for (const [fid, arr] of groups) {
+        const key = 'rssbody:' + fid;
+        const pack = (await kvGet(key)) || {};
+        for (const it of arr) pack[it.id] = Object.assign({}, pack[it.id] || {}, it.body || {});
+        await kvPut(key, pack);
+      }
+      return { ok: true };
+    },
+    async loadRssBody(id, feedId) {
+      if (isElectron) return await E.loadRssBody(id, feedId);
+      const pack = (await kvGet('rssbody:' + feedId)) || null;
+      return (pack && pack[id]) || null;
+    },
+    async flushRssBodies() { return { ok: true }; },
+    async deleteRssBodies(feedId, ids) {
+      if (isElectron) return await E.deleteRssBodies(feedId, ids);
+      const key = 'rssbody:' + feedId;
+      if (ids === null) { await kvDelete(key); return true; }
+      const pack = (await kvGet(key)) || {};
+      for (const id of (ids || [])) delete pack[id];
+      await kvPut(key, pack);
+      return true;
+    },
 
     pickFiles: isElectron ? () => E.pickFiles() : browserPickFiles,
     async readDroppedFile(file) {

@@ -164,9 +164,26 @@
         if (now >= it.nextAt) next(it);
       });
     }
-    function ensureTimer() {
-      if (!timer) timer = setInterval(tick, 350);
+    let scheduled = false;
+    function scheduleNext() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      scheduled = true;
+      if (!enabled() || document.hidden || !items.length) return;
+      const now = Date.now();
+      let minAt = Infinity;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (!it.el.isConnected || it.hover || it.focus || !it.el.offsetParent) continue;
+        if (it.nextAt < minAt) minAt = it.nextAt;
+      }
+      // 只睡「最近一张磁贴该翻面的时刻」，窗口隐藏或设置关闭时彻底休眠，不再每 350ms 空转
+      const delay = isFinite(minAt) ? Math.max(150, Math.min(8000, minAt - now)) : 2000;
+      timer = setTimeout(() => { timer = null; tick(); scheduleNext(); }, delay);
     }
+    function ensureTimer() {
+      if (!timer && scheduled) scheduleNext();
+    }
+    document.addEventListener('visibilitychange', () => scheduleNext());
     function scan(scope) {
       // 重绘后旧磁贴元素或它的面节点会脱离文档：一并清理，避免把翻面状态写到旧节点上
       for (let i = items.length - 1; i >= 0; i--) {
@@ -191,7 +208,8 @@
         el.addEventListener('focusout', () => { it.focus = false; it.nextAt = Date.now() + 1200; });
         items.push(it);
       });
-      ensureTimer();
+      scheduled = true;
+      scheduleNext();
     }
     function advance(el) {
       const it = items.find(x => x.el === el);
@@ -208,6 +226,7 @@
     function setPaused(p) {
       // 暂停时只冻结计时：恢复时给每个磁贴一个完整周期，避免一恢复就立刻翻
       items.forEach(it => { it.nextAt = Date.now() + (it.delays[it.idx] || 8000); });
+      scheduleNext();
     }
     return {
       scan, advance, advanceAll, refresh, setPaused, enabled,
@@ -1880,7 +1899,7 @@
     'next-chapter': () => stepChapter(1),
     'goto': () => { if (!cur) return toast('先打开一本书'); openDlg('dlgGoto'); },
     'help': () => { buildHelp(); openDlg('dlgHelp'); },
-    'about': () => toast('阅书 Reader 桌面版 v3.3.0 · EPUB / PDF / TXT / MD', 3500)
+    'about': () => toast('阅书 Reader 桌面版 v3.3.1 · EPUB / PDF / TXT / MD', 3500)
   };
 
   function changeFont(d) {
@@ -2141,9 +2160,11 @@
       if (m && !m.hidden && !e.target.closest('#ctxMenu')) closeCtxMenu();
     });
     $('#btnRssTranslate').onclick = doRssTranslate;
-    $$('#rssModeSwitch button').forEach(b => b.onclick = () => {
+    $$('#rssModeSwitch button').forEach(b => b.onclick = async () => {
       const a = Store.article(rssCurrentArticleId);
-      if (!a || !a.translatedHtml) return;
+      if (!a) return;
+      await Store.ensureArticleBody(a.id);
+      if (!a.translatedHtml || rssCurrentArticleId !== a.id) return;
       Store.patchArticle(a.id, { translateMode: b.dataset.mode });
       $$('#rssModeSwitch button').forEach(x => x.classList.toggle('active', x === b));
       renderRssArticleBody(Store.article(a.id), b.dataset.mode);
@@ -2545,7 +2566,7 @@
         (a.starred ? ' · 已收藏' : ''));
       const summary = el('div', 'rss-card-summary', rssEsc(a.summary).slice(0, 160));
       body.appendChild(title); body.appendChild(meta); body.appendChild(summary);
-      if (a.translatedText) body.appendChild(el('span', 'rss-badge', '已翻译'));
+      if (a.translatedText || a.hasTranslation) body.appendChild(el('span', 'rss-badge', '已翻译'));
       card.appendChild(body);
       card.onclick = () => openRssArticle(a.id);
       list.appendChild(card);
@@ -2573,7 +2594,7 @@
     renderRssList();
   }
 
-  function openRssArticle(id) {
+  async function openRssArticle(id) {
     const a = Store.article(id);
     if (!a) return;
     // 打开新文章时结束上一篇的朗读，避免声音与正文对不上
@@ -2611,6 +2632,8 @@
         hero.hidden = true;
       }
     }
+    await Store.ensureArticleBody(id);
+    if (rssCurrentArticleId !== id) return; // 等待正文读取期间用户已切到别的文章
     const mode = a.translateMode || 'original';
     renderRssArticleBody(a, mode);
     $$('#rssModeSwitch button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
@@ -2644,6 +2667,7 @@
   async function doRssTranslate() {
     const a = Store.article(rssCurrentArticleId);
     if (!a) return;
+    await Store.ensureArticleBody(a.id);
     if (!Translator.configured()) { toast('请先在设置里填写翻译 API 配置'); switchView('settings'); return; }
     busy(true, '正在翻译全文…');
     rssStatus('翻译中：0 / ? 段（命中缓存不消耗 token）');
@@ -2890,8 +2914,8 @@
       console.warn('[阅书] 启动异常', e);
     } finally {
       // 首屏数据就绪（或出错）后再淡出，避免露出未渲染的空壳；
-      // 同时保证最短展示 ~700ms，让格言可读、避免加载过快时一闪而过
-      const wait = Math.max(0, 700 - (Date.now() - splashStart));
+      // 最短展示 ~300ms，既让格言可辨、又避免数据已就绪时白等
+      const wait = Math.max(0, 300 - (Date.now() - splashStart));
       setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(dismissSplash)), wait);
     }
   }

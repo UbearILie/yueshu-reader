@@ -1,6 +1,6 @@
 {
   "name": "yueshu-reader-desktop",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "description": "阅书 Reader - Windows 桌面版",
   "main": "src/main.js",
   "private": true,

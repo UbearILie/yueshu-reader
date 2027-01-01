@@ -11,6 +11,10 @@ contextBridge.exposeInMainWorld('__electron', {
   },
   loadState: () => ipcRenderer.invoke('api:state:load'),
   saveState: (obj) => ipcRenderer.invoke('api:state:save', obj),
+  saveRssBodiesBatch: (items, flush) => ipcRenderer.invoke('api:rssbody:batch-save', items, flush),
+  loadRssBody: (id, feedId) => ipcRenderer.invoke('api:rssbody:get', id, feedId),
+  flushRssBodies: () => ipcRenderer.invoke('api:rssbody:flush'),
+  deleteRssBodies: (feedId, ids) => ipcRenderer.invoke('api:rssbody:delete-feed', feedId, ids),
   pickFiles: () => ipcRenderer.invoke('api:pick-files'),
   readDroppedFile: async (file) => {
     const p = (() => { try { return webUtils.getPathForFile(file); } catch (e) { return null; } })();

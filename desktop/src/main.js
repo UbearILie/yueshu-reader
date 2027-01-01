@@ -19,6 +19,19 @@ const TTSEngine = require('./js/tts/engine.js');
 const TTSVoices = require('./js/tts/voices.js');
 let ttsCacheDir = null;
 
+let win = null;
+let userDir = null;
+let statePath = null;
+let windowStatePath = null;
+let imageCacheDir = null;
+let rssBodiesDir = null;
+let tray = null;          // 系统托盘图标
+let isQuitting = false;   // 是否真正退出（区分「关闭窗口→隐藏托盘」与「退出应用」）
+
+// 先确定 userData 再抢单实例锁：保证锁、GPU/网络子进程与渲染层都使用同一个数据目录，
+// 不同安装副本各自独立加锁，绝不互相顶号或劫持 second-instance。
+ensureDirs();
+
 // 单实例：避免多开进程各自持有旧内存数据、互相覆盖 library.json
 // （RSS 订阅源从 15 个被覆盖成 2 个的根因就是同时跑了 4 个进程）
 const gotTheLock = app.requestSingleInstanceLock();
@@ -43,14 +56,7 @@ const MIME = {
   '.ttf': 'font/ttf', '.otf': 'font/otf'
 };
 
-let win = null;
-let splash = null;        // 独立启动窗口：不依赖主页面加载，秒级出现遮住白屏
-let userDir = null;
-let statePath = null;
-let windowStatePath = null;
-let imageCacheDir = null;
-let tray = null;          // 系统托盘图标
-let isQuitting = false;   // 是否真正退出（区分「关闭窗口→隐藏托盘」与「退出应用」）
+
 
 function ensureDirs() {
   // 便携模式：数据放在可执行文件旁边
@@ -67,9 +73,11 @@ function ensureDirs() {
   fs.mkdirSync(path.join(userDir, 'books'), { recursive: true });
   fs.mkdirSync(path.join(userDir, 'covers'), { recursive: true });
   imageCacheDir = path.join(userDir, 'image-cache');
+  rssBodiesDir = path.join(userDir, 'rss-bodies');
   fs.mkdirSync(imageCacheDir, { recursive: true });
   ttsCacheDir = path.join(userDir, 'tts-cache');
   fs.mkdirSync(ttsCacheDir, { recursive: true });
+  fs.mkdirSync(rssBodiesDir, { recursive: true });
   statePath = path.join(userDir, 'library.json');
   windowStatePath = path.join(userDir, 'window.json');
 }
@@ -79,70 +87,113 @@ function readJson(p, fallback) {
 }
 function writeJson(p, obj) {
   const tmp = p + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
+  fs.writeFileSync(tmp, JSON.stringify(obj), 'utf8');
   fs.renameSync(tmp, p);
 }
 
-// ---------------- 独立启动画面 ----------------
-// 关键：启动画面是一个独立的小窗口，在 app ready 后立即加载一段纯内联 HTML，
-// 完全不依赖主页面（index.html + 大量 JS/CSS/远程 RSS）的加载速度。
-// 主页面首帧就绪后再淡出关闭它，用它盖住主窗口初始化期间的空白。
-const SPLASH_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-html,body{width:100%;height:100%;overflow:hidden;user-select:none}
-body{display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#f7f8fb 0%,#eceff6 55%,#e7ebf4 100%);font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
-.inner{text-align:center;padding:24px 28px}
-.mark{width:76px;height:76px;border-radius:20px;object-fit:cover;display:block;margin:0 auto;box-shadow:0 12px 32px rgba(60,72,190,.32);animation:pop .5s cubic-bezier(.2,.8,.3,1.3) both}
-.name{margin-top:20px;font-size:21px;font-weight:700;letter-spacing:1px;color:#1f2329}
-.quote{margin-top:26px;font-size:15px;letter-spacing:2px;color:#4a5170;font-family:"Songti SC","SimSun","Source Han Serif SC",Georgia,serif}
-.by{margin-top:8px;font-size:12px;letter-spacing:3px;color:#8a90a8}
-.dots{margin-top:32px;display:flex;gap:7px;justify-content:center;height:8px;align-items:center}
-.dots i{width:8px;height:8px;border-radius:50%;background:#6a7cf0;animation:dot 1.05s ease-in-out infinite}
-.dots i:nth-child(2){animation-delay:.16s}.dots i:nth-child(3){animation-delay:.32s}
-.tip{margin-top:16px;font-size:12px;color:#6b7280;letter-spacing:1px}
-@keyframes dot{0%,80%,100%{transform:translateY(0);opacity:.45}40%{transform:translateY(-8px);opacity:1}}
-@keyframes pop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
-</style></head><body>
-<div class="inner">
-<img class="mark" src="data:image/png;base64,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" alt="阅书 Reader">
-<div class="name">阅书 Reader</div>
-<div class="quote">阅读是一座随身携带的避难所</div>
-<div class="by">—— 毛姆</div>
-<div class="dots"><i></i><i></i><i></i></div>
-<div class="tip">正在整理你的书架…</div>
-</div></body></html>`;
-
-function createSplash() {
-  // 开机自启静默驻留时不弹启动画面
-  if (process.argv.includes('--autostart')) return;
-  if (splash && !splash.isDestroyed()) return;
-  splash = new BrowserWindow({
-    width: 440, height: 360,
-    frame: false, resizable: false, movable: false,
-    center: true, alwaysOnTop: true, skipTaskbar: true,
-    show: true, backgroundColor: '#f7f8fb',
-    webPreferences: { nodeIntegration: false, contextIsolation: true }
-  });
-  splash.setIgnoreMouseEvents(true);
-  splash.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(SPLASH_HTML));
-  splash.on('closed', () => { splash = null; });
-  // 兜底：万一首帧事件因故未触发，最长 40 秒后也要关闭，避免永久遮挡
-  setTimeout(() => { if (splash && !splash.isDestroyed()) closeSplash(); }, 40000).unref?.();
+// 状态写入合并队列：紧凑 JSON + 异步落盘 + 原子改名；同一时刻最多一个写入任务，
+// 写入期间到达的新状态合并为最后一次，绝不出现旧状态覆盖新状态。
+let pendingState = undefined;
+let stateWriting = false;
+let stateWritePromise = null;
+function queueStateSave(obj) {
+  pendingState = obj;
+  if (obj && obj.settings) settingsCache = obj.settings;
+  if (stateWriting) return stateWritePromise;
+  stateWriting = true;
+  stateWritePromise = (async () => {
+    try {
+      while (pendingState !== undefined) {
+        const cur = pendingState;
+        pendingState = undefined;
+        const tmp = statePath + '.tmp';
+        await fs.promises.writeFile(tmp, JSON.stringify(cur), 'utf8');
+        await fs.promises.rename(tmp, statePath);
+      }
+    } finally {
+      stateWriting = false;
+    }
+  })();
+  return stateWritePromise;
 }
 
-function closeSplash() {
-  if (!splash || splash.isDestroyed()) return;
-  const s = splash;
-  splash = null;
-  let step = 0;
-  const timer = setInterval(() => {
-    step++;
-    if (s.isDestroyed()) { clearInterval(timer); return; }
-    if (step >= 8) { clearInterval(timer); try { s.close(); } catch (e) {} return; }
-    try { s.setOpacity(Math.max(0, 1 - step * 0.14)); } catch (e) {}
-  }, 45);
+// RSS 正文分片包：按订阅源分文件存于 data/rss-bodies/，避免上万个小文件的 NTFS/杀毒开销。
+// 主进程持有有界热分片缓存（脏分片先落盘再淘汰），所有磁盘写入走串行链 + 临时文件原子改名。
+const SHARD_CACHE_LIMIT = 8;
+const shardCache = new Map();       // feedId -> { feedId, map, dirty, at }
+let shardWriteChain = Promise.resolve();
+let shardFlushTimer = null;
+
+function rssShardFile(feedId) {
+  const h = crypto.createHash('sha256').update(String(feedId || '')).digest('hex').slice(0, 20);
+  return path.join(rssBodiesDir, 'shard-' + h + '.json');
 }
+function touchShardEntry(entry) {
+  entry.at = Date.now();
+  shardCache.delete(entry.feedId);
+  shardCache.set(entry.feedId, entry);
+}
+async function writeOneShard(entry) {
+  if (!entry.dirty) return true;
+  entry.dirty = false; // 若写出期间又有新改动会再次置 true
+  try {
+    const tmp = rssShardFile(entry.feedId) + '.tmp-' + process.pid;
+    await fs.promises.writeFile(tmp, JSON.stringify(entry.map), 'utf8');
+    await fs.promises.rename(tmp, rssShardFile(entry.feedId));
+    return true;
+  } catch (e) {
+    entry.dirty = true;
+    console.warn('[阅书] 正文分片包写入失败', entry.feedId, e && e.message);
+    return false;
+  }
+}
+async function flushDirtyShardsInner() {
+  let okAll = true;
+  const failedFeedIds = [];
+  for (const entry of Array.from(shardCache.values())) {
+    if (!entry.dirty) continue;
+    const okOne = await writeOneShard(entry);
+    if (!okOne) { okAll = false; failedFeedIds.push(entry.feedId); }
+  }
+  return { ok: okAll, failedFeedIds };
+}
+function enqueueShardFlush() {
+  if (shardFlushTimer) { clearTimeout(shardFlushTimer); shardFlushTimer = null; }
+  shardWriteChain = shardWriteChain.catch(() => {}).then(() => flushDirtyShardsInner());
+  return shardWriteChain;
+}
+function scheduleShardFlush() {
+  if (shardFlushTimer) return;
+  shardFlushTimer = setTimeout(() => { shardFlushTimer = null; enqueueShardFlush(); }, 150);
+  if (shardFlushTimer.unref) shardFlushTimer.unref();
+}
+const shardLoading = new Map();     // feedId -> Promise<entry>，防止并发读盘互相覆盖脏缓存
+async function loadShard(feedId) {
+  if (shardCache.has(feedId)) { const e = shardCache.get(feedId); touchShardEntry(e); return e; }
+  if (shardLoading.has(feedId)) return await shardLoading.get(feedId);
+  const p = (async () => {
+    if (shardCache.size >= SHARD_CACHE_LIMIT) {
+      await enqueueShardFlush();
+      const keys = Array.from(shardCache.keys());
+      // 只淘汰已落盘的干净分片；写盘失败的脏分片宁可超出上限也绝不丢弃
+      for (let i = 0; i < keys.length && shardCache.size > 3; i++) {
+        const ent = shardCache.get(keys[i]);
+        if (ent && !ent.dirty) shardCache.delete(keys[i]);
+      }
+    }
+    if (shardCache.has(feedId)) return shardCache.get(feedId);
+    const entry = { feedId, map: {}, dirty: false, at: Date.now() };
+    try { entry.map = JSON.parse(await fs.promises.readFile(rssShardFile(feedId), 'utf8')) || {}; } catch (e) { entry.map = {}; }
+    if (shardCache.has(feedId)) return shardCache.get(feedId);
+    shardCache.set(feedId, entry);
+    return entry;
+  })();
+  shardLoading.set(feedId, p);
+  try { return await p; } finally { if (shardLoading.get(feedId) === p) shardLoading.delete(feedId); }
+}
+
+// 主窗口自带内联 #splash 覆盖层（与主题联动），不再单独创建第二个 BrowserWindow，
+// 省掉一整条渲染进程（冷启动少 ~60MB 内存与一次窗口调度）。
 
 function createWindow() {
   const saved = readJson(windowStatePath, {});
@@ -176,8 +227,7 @@ function createWindow() {
     } else {
       win.show();
     }
-    // 主窗口首帧已绘制，淡出独立启动画面
-    closeSplash();
+    // 主窗口首帧已绘制；页内 #splash 由渲染层在数据就绪后淡出
   });
   win.on('close', (e) => {
     try {
@@ -193,8 +243,11 @@ function createWindow() {
 }
 
 // ---------------- 系统托盘 / 开机自启 ----------------
+let settingsCache = null;
 function appSettings() {
-  try { return (readJson(statePath, {}) || {}).settings || {}; } catch (e) { return {}; }
+  if (settingsCache) return settingsCache;
+  try { settingsCache = (readJson(statePath, {}) || {}).settings || {}; } catch (e) { settingsCache = {}; }
+  return settingsCache;
 }
 function minimizeToTrayEnabled() {
   // 默认开启：关闭窗口即隐藏到托盘，应用继续常驻
@@ -232,7 +285,15 @@ function writeAppSetting(key, value) {
   const st = readJson(statePath, {}) || {};
   st.settings = st.settings || {};
   st.settings[key] = value;
-  writeJson(statePath, st);
+  settingsCache = st.settings;
+  // 若渲染层已有最新状态对象，交给状态写队列合并，避免整份旧文件覆盖
+  if (pendingState) {
+    pendingState.settings = pendingState.settings || {};
+    pendingState.settings[key] = value;
+    queueStateSave(pendingState);
+  } else {
+    writeJson(statePath, st);
+  }
 }
 function refreshTrayMenu() {
   if (!tray) return;
@@ -379,8 +440,70 @@ function requestRaw(urlStr, opts, onProgress, sender) {
 
 // ---------------------------------------------------------------- IPC
 function registerIpc() {
-  ipcMain.handle('api:state:load', () => readJson(statePath, null));
-  ipcMain.handle('api:state:save', (e, obj) => { writeJson(statePath, obj); return true; });
+  ipcMain.handle('api:state:load', async () => {
+    try {
+      const obj = JSON.parse(await fs.promises.readFile(statePath, 'utf8'));
+      if (obj && obj.settings) settingsCache = obj.settings;
+      return obj;
+    } catch (e) { return null; }
+  });
+  ipcMain.handle('api:state:save', (e, obj) => queueStateSave(obj).then(() => true, () => false));
+
+  ipcMain.handle('api:rssbody:batch-save', async (e, items, flush) => {
+    const list = Array.isArray(items) ? items : [];
+    const groups = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (!it || !it.id) continue;
+      const fid = it.feedId || '';
+      if (!groups.has(fid)) groups.set(fid, []);
+      groups.get(fid).push(it);
+    }
+    for (const [fid, arr] of groups) {
+      const entry = await loadShard(fid);
+      touchShardEntry(entry);
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        const old = entry.map[it.id] || null;
+        const patch = it.body || {};
+        let changed = !old;
+        const next = Object.assign({}, old || {});
+        const keys = Object.keys(patch);
+        for (let k = 0; k < keys.length; k++) {
+          const key = keys[k];
+          const v = patch[key] == null ? '' : patch[key];
+          if (next[key] !== v) { next[key] = v; changed = true; }
+        }
+        if (changed) { entry.map[it.id] = next; entry.dirty = true; }
+      }
+    }
+    if (flush) return await enqueueShardFlush();
+    scheduleShardFlush();
+    return { ok: true, queued: true };
+  });
+  ipcMain.handle('api:rssbody:get', async (e, id, feedId) => {
+    const entry = await loadShard(feedId || '');
+    return Object.prototype.hasOwnProperty.call(entry.map, id) ? entry.map[id] : null;
+  });
+  ipcMain.handle('api:rssbody:flush', () => enqueueShardFlush());
+  ipcMain.handle('api:rssbody:delete-feed', (e, feedId, ids) => {
+    shardWriteChain = shardWriteChain.catch(() => {}).then(async () => {
+      if (ids === null) {
+        if (shardLoading.has(feedId)) { try { await shardLoading.get(feedId); } catch (e0) {} }
+        shardCache.delete(feedId);
+        try { await fs.promises.unlink(rssShardFile(feedId)); } catch (e2) {}
+        return true;
+      }
+      const list = Array.isArray(ids) ? ids : [];
+      if (!list.length) return true;
+      const entry = await loadShard(feedId);
+      list.forEach(id => { delete entry.map[id]; });
+      entry.dirty = true;
+      await writeOneShard(entry);
+      return !entry.dirty;
+    });
+    return shardWriteChain.then(() => true, () => false);
+  });
 
   // 劝学 / 勋章系统通知：主进程用 Electron 原生 Notification，托盘静默时也能弹。
   // 点击通知 → 显示并聚焦窗口，再让渲染层切到书架。
@@ -594,8 +717,6 @@ function registerIpc() {
 }
 
 app.whenReady().then(() => {
-  // 启动画面最先出现：纯内联 HTML + data URL，不等任何磁盘/网络/协议初始化
-  createSplash();
   protocol.handle('app', async (request) => {
     let p;
     try {
@@ -623,7 +744,6 @@ app.whenReady().then(() => {
       return new Response('Not Found', { status: 404 });
     }
   });
-  ensureDirs();
   registerIpc();
   buildMenu();
   createWindow();
@@ -636,7 +756,33 @@ app.whenReady().then(() => {
     else showWindow();
   });
 });
-app.on('before-quit', () => { isQuitting = true; });
+let quitFlushStarted = false;
+app.on('before-quit', (e) => {
+  isQuitting = true;
+  if (quitFlushStarted) return; // 第二次 app.quit() 直接放行
+  quitFlushStarted = true;
+  e.preventDefault();
+  Promise.race([
+    (async () => {
+      // 先让渲染层把防抖期内的脏正文与最新状态提交回来（托盘退出未必触发 beforeunload）
+      try {
+        if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+          await Promise.race([
+            win.webContents.executeJavaScript('window.Store && window.Store.saveNow ? window.Store.saveNow().then(() => 1, () => 0) : 1'),
+            new Promise(r => setTimeout(r, 2500))
+          ]);
+        }
+      } catch (err) {}
+      try { await enqueueShardFlush(); } catch (err) {}
+      try { if (stateWritePromise) await stateWritePromise; } catch (err) {}
+      if (pendingState !== undefined) { try { await queueStateSave(pendingState); } catch (err) {} }
+    })(),
+    new Promise(r => setTimeout(r, 4000))
+  ]).then(() => {
+    app.quit();
+    setTimeout(() => { try { app.exit(0); } catch (err) {} }, 1500).unref();
+  }, () => { app.quit(); });
+});
 app.on('window-all-closed', () => {
   // 托盘常驻：关窗默认不退出；只有明确退出或关闭了「驻留托盘」时才真正退出
   if (process.platform !== 'darwin' && (isQuitting || !minimizeToTrayEnabled())) app.quit();

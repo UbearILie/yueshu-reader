@@ -9,6 +9,25 @@
 (function (global) {
   'use strict';
 
+  // 按需加载解析大库：PDF/EPUB/MD 解析器只在真正导入对应格式时才拉取执行，
+  // 启动首屏不再解析 pdf.js(695KB) + jszip(95KB) + marked(35KB)，省下冷启动主线程与内存占用。
+  const _vendorPromises = {};
+  function loadVendor(globalName, src) {
+    if (global[globalName]) return Promise.resolve(global[globalName]);
+    if (_vendorPromises[globalName]) return _vendorPromises[globalName];
+    _vendorPromises[globalName] = new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = src;
+      sc.onload = () => {
+        if (global[globalName]) resolve(global[globalName]);
+        else { delete _vendorPromises[globalName]; reject(new Error('解析组件初始化失败：' + globalName)); }
+      };
+      sc.onerror = () => { delete _vendorPromises[globalName]; reject(new Error('解析组件加载失败：' + src)); };
+      document.head.appendChild(sc);
+    });
+    return _vendorPromises[globalName];
+  }
+
   const Parsers = {};
 
   function typeOf(name) {
@@ -88,6 +107,7 @@
   }
 
   async function parseEpub(buffer) {
+    const JSZip = await loadVendor('JSZip', 'vendor/jszip.min.js');
     const zip = await JSZip.loadAsync(buffer);
     const images = [];
 
@@ -363,7 +383,8 @@
   }
 
   // ---------------------------------------------------------------- Markdown
-  function parseMd(buffer, fileName) {
+  async function parseMd(buffer, fileName) {
+    const marked = await loadVendor('marked', 'vendor/marked.min.js');
     const text = decodeText(buffer).replace(/\r\n?/g, '\n');
     let body = text;
     // YAML front matter
@@ -422,7 +443,7 @@
 
   // ---------------------------------------------------------------- PDF
   async function parsePdf(buffer) {
-    if (!global.pdfjsLib) throw new Error('PDF 引擎未加载');
+    const pdfjsLib = await loadVendor('pdfjsLib', 'vendor/pdf.js');
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.js';
     const task = pdfjsLib.getDocument({ data: new Uint8Array(buffer), useSystemFonts: true });
     const doc = await task.promise;
@@ -534,7 +555,7 @@
     if (type === 'epub') r = await parseEpub(buffer);
     else if (type === 'pdf') r = await parsePdf(work);
     else if (type === 'txt') r = parseTxt(buffer, fileName);
-    else r = parseMd(buffer, fileName);
+    else r = await parseMd(buffer, fileName);
     // 标题兜底
     if (!r.title) r.title = String(fileName).replace(/\.[^.]+$/, '');
     return r;

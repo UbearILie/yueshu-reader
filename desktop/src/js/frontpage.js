@@ -78,6 +78,22 @@
     }
     return inter / union;
   }
+  // 零分配相似度计算：tokens 已去重，用复用的 Uint32 标记数组统计交集/并集，算完只复位 A 的槽位
+  function makeJaccard(maxTokenId) {
+    var marks = new Uint32Array(maxTokenId + 1);
+    return function (a, b) {
+      if (!a.length || !b.length) return 0;
+      var i, j, t, inter = 0;
+      for (i = 0; i < a.length; i++) marks[a[i]] = 1;
+      for (j = 0; j < b.length; j++) {
+        t = b[j];
+        if (marks[t] === 1) { inter++; marks[t] = 2; }
+      }
+      for (i = 0; i < a.length; i++) marks[a[i]] = 0;
+      // 与原 jaccard() 分母完全一致：a.length + b.length（保持线上打分结果分毫不差）
+      return inter / (a.length + b.length);
+    };
+  }
 
   /* ------------------------------------------------------------ 纯规则打分 */
   /**
@@ -99,7 +115,26 @@
       return (rec.indexOf && (rec.indexOf(String(fid)) >= 0 || rec.indexOf(fid) >= 0)) || false;
     }
     var list = (articles || []).slice(0, 400);
-    var toks = list.map(function (a) { return tokens(a.title); });
+    // 把字符串分词统一映射为整数 id：避免在 O(N²) 内层循环里反复创建对象和拼接字符串键
+    var vocab = new Map(), nextId = 1, maxId = 1;
+    var toks = list.map(function (a) {
+      var raw = tokens(a.title), arr = new Array(raw.length);
+      for (var k = 0; k < raw.length; k++) {
+        var id = vocab.get(raw[k]);
+        if (id === undefined) { id = nextId++; vocab.set(raw[k], id); if (id > maxId) maxId = id; }
+        arr[k] = id;
+      }
+      return arr;
+    });
+    // 对称性：Jaccard(i,j) === Jaccard(j,i)，且「不同订阅源」判定对称，只算一半 pair（i<j）
+    var dupCounts = new Uint32Array(list.length);
+    var jaccard = makeJaccard(maxId);
+    for (var i0 = 0; i0 < list.length; i0++) {
+      for (var j0 = i0 + 1; j0 < list.length; j0++) {
+        if (list[j0].feedId === list[i0].feedId) continue;
+        if (jaccard(toks[i0], toks[j0]) >= DUP_JACCARD) { dupCounts[i0]++; dupCounts[j0]++; }
+      }
+    }
 
     var scored = list.map(function (a, i) {
       var feedId = a.feedId;
@@ -109,12 +144,7 @@
       var tau = (cat === '军事' || cat === '政治') ? TAU_FAST : TAU_DEFAULT;
       var fresh = Math.exp(-ageH / tau);
 
-      // 跨源重复度：只统计「不同订阅源」的标题重合，同源不算
-      var dupCount = 0;
-      for (var j = 0; j < list.length; j++) {
-        if (j === i || list[j].feedId === feedId) continue;
-        if (jaccard(toks[i], toks[j]) >= DUP_JACCARD) dupCount++;
-      }
+      var dupCount = dupCounts[i];
       var dup = Math.min(1, dupCount / 3);
       var hasImg = !!a.cover;
       var w = Number(weights[String(feedId)]);

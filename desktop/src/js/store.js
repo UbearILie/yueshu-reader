@@ -5,6 +5,9 @@
 (function (global) {
   'use strict';
 
+  // RSS 正文/译文不进入 library.json 正文对象：按 id 分片存到 data/rss-bodies/，按需读入并以不可枚举属性挂载
+  const ARTICLE_BODY_KEYS = ['contentHtml', 'contentText', 'translatedHtml', 'translatedText'];
+
   const DEFAULT_SETTINGS = {
     fontSize: 19,
     lineSpacing: 1.75,
@@ -161,6 +164,16 @@
       this._timer = null;
       this._listeners = [];
       this.ready = false;
+      this._saveChain = Promise.resolve();
+      this._legacyBodyPromise = null;
+      this._pendingLegacyBodies = new Map();
+      this._dirtyBodies = new Map();
+      this._bodyDrainPromise = null;
+      this._bodyLoadedIds = new Set();
+      this._touchedBodyIds = new Set();
+      this._byId = null;
+      this._byFeedGuid = null;
+      this._indexRef = null;
     }
     async init() {
       let loaded = null;
@@ -198,6 +211,7 @@
       const seeded = this.seedRssDefaults();
       const dirty = migrated || seeded;
       this.ready = true;
+      if (this._hasBodyApi()) this._startBodyOffloadMigration();
       if (dirty) this.save();
       this.emit();
       return this.data;
@@ -296,15 +310,215 @@
     }
     onChange(cb) { this._listeners.push(cb); }
     emit() { this._listeners.forEach(cb => { try { cb(this.data); } catch (e) { console.warn(e); } }); }
+    _hasBodyApi() {
+      return !!(global.ReaderAPI && typeof global.ReaderAPI.saveRssBodiesBatch === 'function' &&
+                typeof global.ReaderAPI.loadRssBody === 'function');
+    }
     save() {
       clearTimeout(this._timer);
-      this._timer = setTimeout(() => {
-        global.ReaderAPI.saveState(this.data).catch(e => console.warn('保存失败', e));
-      }, 350);
+      this._timer = setTimeout(() => { this._persistNow(); }, 350);
     }
     saveNow() {
       clearTimeout(this._timer);
-      return global.ReaderAPI.saveState(this.data);
+      return this._persistNow();
+    }
+    _persistNow() {
+      // 串行保存链：前一次落盘完成后再保存最新状态；正文分片（及首次迁移）永远先于 library.json 落盘
+      const legacyP = this._legacyBodyPromise;
+      this._saveChain = this._saveChain.catch(() => {}).then(async () => {
+        if (legacyP) await legacyP.catch(() => {});
+        await this._flushBodyWrites();
+        try { await global.ReaderAPI.saveState(this.data); return true; }
+        catch (e) { console.warn('保存失败', e); return false; }
+      });
+      return this._saveChain;
+    }
+
+    // ---------------- RSS 正文分片包（按订阅源一个 JSON 包）与按需加载 ----------------
+    // 正文挂在文章对象的不可枚举属性上：JSON.stringify / IPC structured clone 自动跳过，
+    // 只有 ensureArticleBody() 按需读入后，正文阅读、翻译、双语切换才拿到完整字段。
+    _setBodyProps(a, obj) {
+      ARTICLE_BODY_KEYS.forEach(k => {
+        if (Object.prototype.hasOwnProperty.call(obj, k)) {
+          const v = obj[k];
+          Object.defineProperty(a, k, {
+            value: (typeof v === 'string' ? v : (v == null ? '' : String(v))),
+            writable: true, enumerable: false, configurable: true
+          });
+        }
+      });
+    }
+    _restoreBodyInline(a, body) {
+      // 分片落盘失败兜底：必须显式把 enumerable 置回 true（仅赋值不会改变不可枚举描述符）
+      ARTICLE_BODY_KEYS.forEach(k => {
+        if (Object.prototype.hasOwnProperty.call(body, k)) {
+          const v = body[k];
+          Object.defineProperty(a, k, {
+            value: (typeof v === 'string' ? v : (v == null ? '' : String(v))),
+            writable: true, enumerable: true, configurable: true
+          });
+        }
+      });
+      this._bodyLoadedIds.delete(a.id);
+      this._pendingLegacyBodies.delete(a.id);
+    }
+    _bodyPayloadOf(a) {
+      return {
+        contentHtml: a.contentHtml || '', contentText: a.contentText || '',
+        translatedHtml: a.translatedHtml || '', translatedText: a.translatedText || ''
+      };
+    }
+    _queueBodyWrite(id, feedId, patch) {
+      this._touchedBodyIds.add(id);
+      const prev = this._dirtyBodies.get(id);
+      const body = prev ? Object.assign({}, prev.body, patch) : Object.assign({}, patch);
+      this._dirtyBodies.set(id, { feedId: feedId != null ? feedId : (prev ? prev.feedId : ''), body });
+    }
+    _bodyBatchOk(res) {
+      return res === true || !!(res && res.ok !== false);
+    }
+    async _flushBodyWrites() {
+      if (!this._hasBodyApi()) return;
+      const prevP = this._bodyDrainPromise;
+      const run = (async () => {
+        if (prevP) await prevP.catch(() => {});
+        while (this._dirtyBodies.size) {
+          const items = [];
+          for (const [id, rec] of this._dirtyBodies) {
+            this._dirtyBodies.delete(id);
+            items.push({ id, feedId: rec.feedId || '', body: rec.body });
+            if (items.length >= 200) break;
+          }
+          let res = null;
+          try { res = await global.ReaderAPI.saveRssBodiesBatch(items, true); } catch (e) { res = null; }
+          const failedFeeds = new Set((res && Array.isArray(res.failedFeedIds)) ? res.failedFeedIds : []);
+          const allOk = this._bodyBatchOk(res) && failedFeeds.size === 0;
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            const okOne = allOk || (this._bodyBatchOk(res) && failedFeeds.size > 0 && !failedFeeds.has(it.feedId));
+            if (okOne) {
+              this._pendingLegacyBodies.delete(it.id);
+            } else if (!this._dirtyBodies.has(it.id)) {
+              // 没有更新的排队写入时恢复为内联可枚举字段；有更新写入则交给下一轮写
+              const art = this.article(it.id);
+              if (art) this._restoreBodyInline(art, it.body);
+            }
+          }
+        }
+      })();
+      this._bodyDrainPromise = run;
+      try { await run; } finally { if (this._bodyDrainPromise === run) this._bodyDrainPromise = null; }
+    }
+    _startBodyOffloadMigration() {
+      const jobs = [];
+      const nextList = [];
+      const arr = this.data.rssArticles;
+      let hadInline = false;
+      for (let i = 0; i < arr.length; i++) {
+        const a = arr[i];
+        const hasBodyProp = ARTICLE_BODY_KEYS.some(k => Object.prototype.hasOwnProperty.call(a, k));
+        if (!hasBodyProp) { nextList.push(a); continue; }
+        hadInline = true;
+        const body = this._bodyPayloadOf(a);
+        const meta = Object.assign({}, a);
+        ARTICLE_BODY_KEYS.forEach(k => { delete meta[k]; });
+        if (body.translatedHtml || body.translatedText) meta.hasTranslation = true;
+        if (body.contentHtml || body.contentText || body.translatedHtml || body.translatedText) {
+          jobs.push({ id: a.id, feedId: a.feedId || '', body });
+          this._pendingLegacyBodies.set(a.id, body);
+        } else {
+          this._setBodyProps(meta, body);
+          this._bodyLoadedIds.add(a.id);
+        }
+        nextList.push(meta);
+      }
+      if (!hadInline) return;
+      this.data.rssArticles = nextList;   // 触发索引惰性重建；瘦身字段即刻生效，落盘等分片确认
+      // 按 300 篇一批合并进各源分片包并立即刷盘，避免上万小文件；确认落盘后才从 _pendingLegacyBodies 释放
+      const task = (async () => {
+        for (let i = 0; i < jobs.length; i += 300) {
+          const rawBatch = jobs.slice(i, i + 300).filter(job => {
+            if (this._touchedBodyIds.has(job.id)) {
+              // 迁移期间该文章已被新抓取/编辑更新：以新数据写入为准，跳过旧正文迁移
+              this._pendingLegacyBodies.delete(job.id);
+              return false;
+            }
+            return true;
+          });
+          if (!rawBatch.length) continue;
+          let res = null;
+          try { res = await global.ReaderAPI.saveRssBodiesBatch(rawBatch, true); } catch (e) { res = null; }
+          const failedFeeds = new Set((res && Array.isArray(res.failedFeedIds)) ? res.failedFeedIds : []);
+          const allOk = this._bodyBatchOk(res) && failedFeeds.size === 0;
+          for (let j = 0; j < rawBatch.length; j++) {
+            const job = rawBatch[j];
+            const okOne = allOk || (this._bodyBatchOk(res) && failedFeeds.size > 0 && !failedFeeds.has(job.feedId));
+            if (okOne) {
+              this._pendingLegacyBodies.delete(job.id);
+            } else if (!this._touchedBodyIds.has(job.id)) {
+              const art = this.article(job.id);
+              if (art) this._restoreBodyInline(art, job.body);
+            }
+          }
+        }
+        await this._flushBodyWrites();
+      })();
+      this._legacyBodyPromise = task;
+      task.then(() => {
+        if (this._legacyBodyPromise === task) this._legacyBodyPromise = null;
+        this.save();
+      }).catch(() => {
+        if (this._legacyBodyPromise === task) this._legacyBodyPromise = null;
+        this.save();
+      });
+    }
+    async ensureArticleBody(id) {
+      const a = this.article(id);
+      if (!a || !this._hasBodyApi()) return a || null;
+      if (this._bodyLoadedIds.has(id)) return a;
+      let body = null;
+      if (this._pendingLegacyBodies.has(id)) {
+        body = this._pendingLegacyBodies.get(id);
+      } else {
+        try { body = await global.ReaderAPI.loadRssBody(id, a.feedId || ''); } catch (e) { body = null; }
+        if (!body && this._pendingLegacyBodies.has(id)) body = this._pendingLegacyBodies.get(id);
+      }
+      // 本地已有的自有属性（如刚刷新的正文/刚写入的译文）优先，缺失字段才用分片包里的值补齐
+      const merged = {};
+      ARTICLE_BODY_KEYS.forEach(k => {
+        merged[k] = Object.prototype.hasOwnProperty.call(a, k) ? a[k] : ((body && body[k] != null) ? body[k] : '');
+      });
+      this._setBodyProps(a, merged);
+      this._bodyLoadedIds.add(id);
+      return a;
+    }
+    _dropFeedBodies(feedId, removedIds) {
+      (removedIds || []).forEach(id => {
+        this._dirtyBodies.delete(id);
+        this._bodyLoadedIds.delete(id);
+        this._pendingLegacyBodies.delete(id);
+        this._touchedBodyIds.delete(id);
+      });
+      if (this._hasBodyApi() && typeof global.ReaderAPI.deleteRssBodies === 'function') {
+        // 两个调用方都是删除该源的全部文章，直接整删该源分片包文件
+        try { Promise.resolve(global.ReaderAPI.deleteRssBodies(feedId, null)).catch(() => {}); } catch (e) {}
+      }
+    }
+
+    _ensureArticleIndex() {
+      if (this._byId && this._indexRef === this.data.rssArticles) return;
+      this._byId = new Map();
+      this._byFeedGuid = new Map();
+      const list = this.data.rssArticles;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (!a) continue;
+        this._byId.set(a.id, a);
+        let m = this._byFeedGuid.get(a.feedId);
+        if (!m) { m = new Map(); this._byFeedGuid.set(a.feedId, m); }
+        m.set(a.guid, a);
+      }
+      this._indexRef = list;
     }
 
     // ---- 书
@@ -647,8 +861,10 @@
         const u = gone.url.trim();
         if (!this.data.rssRemovedUrls.includes(u)) this.data.rssRemovedUrls.push(u);
       }
+      const removedIds = this.data.rssArticles.filter(a => a.feedId === id).map(a => a.id);
       this.data.rssFeeds = this.data.rssFeeds.filter(f => f.id !== id);
       this.data.rssArticles = this.data.rssArticles.filter(a => a.feedId !== id);
+      this._dropFeedBodies(id, removedIds);
       delete this._links()[KIND_RSS][id];
       this.save(); this.emit();
       return true;
@@ -662,17 +878,27 @@
       if (ids) list = list.filter(a => ids.has(a.feedId));
       return list.slice().sort((a, b) => (b.publishedAt || b.fetchAt || 0) - (a.publishedAt || a.fetchAt || 0));
     }
-    article(id) { return this.data.rssArticles.find(a => a.id === id) || null; }
-    /** 按 feedId+guid 去重插入；返回 {added, article} */
+    article(id) {
+      this._ensureArticleIndex();
+      return this._byId.get(id) || null;
+    }
+    /** 按 feedId+guid 去重插入；返回 {added, article}（正文走分片存储，元信息留在 library.json） */
     upsertArticle(a) {
-      const dup = this.data.rssArticles.find(x => x.feedId === a.feedId && x.guid === a.guid);
+      this._ensureArticleIndex();
+      let fm = this._byFeedGuid.get(a.feedId);
+      const dup = fm ? (fm.get(a.guid) || null) : null;
       if (dup) {
         // 刷新内容但保留已读/收藏/译文
         dup.title = a.title; dup.link = a.link; dup.author = a.author;
         dup.publishedAt = a.publishedAt; dup.summary = a.summary;
         if (a.cover) dup.cover = a.cover; // 头图：有新值才覆盖，避免偶发解析失败抹掉旧图
-        dup.contentHtml = a.contentHtml; dup.contentText = a.contentText;
         dup.fetchAt = a.fetchAt || Date.now();
+        if (this._hasBodyApi()) {
+          this._setBodyProps(dup, { contentHtml: a.contentHtml || '', contentText: a.contentText || '' });
+          this._queueBodyWrite(dup.id, dup.feedId, { contentHtml: a.contentHtml || '', contentText: a.contentText || '' });
+        } else {
+          dup.contentHtml = a.contentHtml; dup.contentText = a.contentText;
+        }
         return { added: false, article: dup };
       }
       const item = Object.assign({
@@ -681,18 +907,50 @@
         summary: '', cover: '', contentHtml: '', contentText: '', translatedHtml: '',
         fetchAt: Date.now(), read: false, starred: false, translateMode: 'original'
       }, a);
+      if (this._hasBodyApi()) {
+        const body = this._bodyPayloadOf(item);
+        ARTICLE_BODY_KEYS.forEach(k => { delete item[k]; });
+        delete item.hasTranslation;
+        if (body.translatedHtml || body.translatedText) item.hasTranslation = true;
+        this._setBodyProps(item, body);
+        this._bodyLoadedIds.add(item.id);
+        this._queueBodyWrite(item.id, item.feedId, body);
+      }
       this.data.rssArticles.push(item);
+      this._byId.set(item.id, item);
+      if (!fm) { fm = new Map(); this._byFeedGuid.set(a.feedId, fm); }
+      fm.set(item.guid, item);
       return { added: true, article: item };
     }
     patchArticle(id, patch) {
       const a = this.article(id);
       if (!a) return null;
-      Object.assign(a, patch);
+      if (this._hasBodyApi()) {
+        const metaPatch = {}, bodyPatch = {};
+        Object.keys(patch || {}).forEach(k => {
+          if (ARTICLE_BODY_KEYS.indexOf(k) >= 0) bodyPatch[k] = patch[k];
+          else metaPatch[k] = patch[k];
+        });
+        Object.assign(a, metaPatch);
+        if (Object.keys(bodyPatch).length) {
+          this._setBodyProps(a, bodyPatch);
+          if ('translatedHtml' in bodyPatch || 'translatedText' in bodyPatch) {
+            a.hasTranslation = !!(a.translatedHtml || a.translatedText);
+          }
+          // 只有四个正文字段都已在内存时才标记已加载，否则留待 ensureArticleBody 从分片补齐其余字段
+          if (ARTICLE_BODY_KEYS.every(k => Object.prototype.hasOwnProperty.call(a, k))) this._bodyLoadedIds.add(id);
+          this._queueBodyWrite(id, a.feedId, bodyPatch);
+        }
+      } else {
+        Object.assign(a, patch);
+      }
       this.save(); this.emit();
       return a;
     }
     removeArticlesOfFeed(feedId) {
+      const removedIds = this.data.rssArticles.filter(a => a.feedId === feedId).map(a => a.id);
       this.data.rssArticles = this.data.rssArticles.filter(a => a.feedId !== feedId);
+      this._dropFeedBodies(feedId, removedIds);
       this.save(); this.emit();
     }
 
